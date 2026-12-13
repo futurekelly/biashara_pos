@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart' as drift;
 import 'package:go_router/go_router.dart';
 
+import '../../core/app_version.dart';
 import '../../core/data/app_database.dart';
 import '../../core/data/business_types.dart';
 import '../../core/data/halmashauri.dart';
@@ -751,7 +752,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           Card(
             child: ListTile(
               title: Text(l10n.version),
-              trailing: const Text('1.0.0+1'),
+              trailing: Text(appVersion),
             ),
           ),
           const SizedBox(height: 16),
