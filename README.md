@@ -1,26 +1,67 @@
 # Biashara POS
 
-Offline-first point of sale for Tanzanian small shops. Android first, then
-iOS. Local-only: SQLite (Drift), no cloud, no Firebase.
+Offline-first point-of-sale and receipt app for a Tanzanian business.
+Android-first, local-only: SQLite (Drift), no backend, no account, no cloud.
+English + Kiswahili, TSh currency.
 
-## Day 2 scope (this build)
+The client's primary workflow is **Halmashauri payment receipts**
+(`STAKABADHI YA MALIPO`), with a regular retail sale flow available alongside it.
 
-- Flutter skeleton: feature-based architecture, GoRouter (21 routes), Riverpod,
-  light + dark themes (v3 tokens, 5 accent palettes), EN + SW localization
-  (ARB, `flutter gen-l10n`), Inter + JetBrains Mono fonts.
-- Drift database (schema v1, integer minor-unit money everywhere), seed data
-  ("Biashara Yangu", 4 products, walk-in + Amina Juma, receipts 0005–0007),
-  daily receipt serial, voiding (never deletes).
-- New Sale flow implementing the 8 states (empty/populated cart, discount,
-  customer, checkout, payment, insufficient-payment branch, success).
-- Products + customers CRUD, receipts list/detail, reports (7/30/90 days),
-  templates list, settings (business, discount, language, appearance, PIN +
-  biometrics, printer mode/paper width, backup/restore/CSV export).
-- Services as clean interfaces: `PrinterDriver` (NormalPrinter stub — Day 3),
-  `PdfService` (stub — Day 3), `BackupService` (real, local JSON + CSV),
-  `FiscalService` (phase 2 only, never returns fiscal data).
+**Status: v1.0.0** · `flutter analyze` 0 issues · `flutter test` 194/194 passing
 
-## Run
+---
+
+## Features
+
+- **Halmashauri receipts** — `Na.` UUID v4 per sale, `Kumb. Na.` (fixed
+  23-character council prefix + 10-digit sequential suffix), `Tarehe`
+  `DD/MM/YYYY HH:MM:SS`, Maelezo/Kiasi table, JUMLA, Mpokea Fedha + Mlipaji,
+  genuine QR (`KUMB:|TAREHE:|MUDA:|NA:|JUMLA:`), `*** MWISHO WA STAKABADHI ***`.
+  VAT and discount are off and hidden; the template and style are frozen per
+  sale, so history never changes when settings change.
+- **Receipt style editor** — per-section font, size, bold and alignment, plus
+  separator character/count, a dotted/dashed/solid rule under Maelezo, slashed
+  zero and amount in words. Live preview; edit the business default from
+  Settings, or one sale from the receipt screen. Defaults reproduce the
+  original look exactly.
+- **Thermal printing** — Bluetooth Classic (SPP) via `pos_universal_printer`,
+  ESC/POS, 58 mm and 80 mm (80 mm default). Test print, reprint, honest
+  connection errors. No fake success.
+- **PDF + share** — genuine PDF receipts (A4, 58 mm, 80 mm), share sheet,
+  download, system print.
+- **Sales** — products, services, categories, customers, cart, discounts
+  (non-Halmashauri), payment methods, tender/change, insufficient-payment
+  branch, void with reason.
+- **Reports** — 7/30/90 days, profit estimate, top products, CSV export.
+- **Data** — local JSON backup/restore, CSV export, demo-data isolation.
+- **Security** — optional PIN, recovery code, security question, biometrics.
+- **Onboarding** — five-page receipt-focused guide, progress dots, Skip,
+  restore-from-backup; PIN remains optional.
+- **UI** — light/dark themes, five accent palettes, Reduce Animations,
+  EN/SW throughout, custom launcher icon.
+
+---
+
+## Tech stack
+
+| Area | Choice |
+|---|---|
+| Framework | Flutter 3.50.1 / Dart 3.14.0 |
+| State | Riverpod |
+| Routing | GoRouter |
+| Database | Drift (SQLite), schema **v6** |
+| Localization | ARB + `flutter gen-l10n` (en, sw) |
+| Printing | `pos_universal_printer` 0.2.11 + local Android fork |
+| PDF | `pdf` + `printing` |
+| Material | `package:material_ui/material_ui.dart` (Flutter 3.50 package split) |
+
+Android build configuration is intentionally fixed: **AGP 9.3.1, Kotlin
+2.4.20, Gradle 9.5.0, Java 21**, with the local plugin
+`packages/pos_universal_printer_android` wired through `dependency_overrides`.
+
+---
+
+## Getting started
 
 ```sh
 flutter pub get
@@ -28,29 +69,109 @@ flutter gen-l10n
 dart run build_runner build
 flutter analyze
 flutter test
+flutter run
 ```
 
-Built with Flutter 3.50.1 / Dart 3.14.0. In Flutter 3.50 the Material
-library moved to the `material_ui` package (`package:flutter/material.dart`
-is deprecated) — this project imports Material widgets from
-`package:material_ui/material_ui.dart` (and Cupertino localizations from
-`package:cupertino_ui/cupertino_ui.dart`). `flutter gen-l10n` regenerates
-`lib/l10n/app_localizations.dart` from the ARB files; the generated code is
-excluded from analysis (`analysis_options.yaml` excludes `lib/l10n/**`), so
-its two deprecation notices no longer appear — no generated file is
-hand-edited any more.
+The welcome guide appears only before setup. To see it again on an existing
+install, clear the app data (Android Settings → Apps → Biashara POS → Storage →
+Clear storage).
 
-APK builds happen on the owner's PC in Android Studio (no Android SDK in
-this VM). `flutter run` on a connected phone, or `flutter build apk`.
+### Release build
 
-## Day 3 (remaining)
+```sh
+flutter build apk --release --split-per-abi
+```
 
-Bluetooth thermal printing (`pos_universal_printer`) + test print, and
-reprint. Receipt engine (58mm/80mm thermal + A4 PDF), Code 128 barcode and
-PDF share/download are done (Day 2 corrections round).
+| ABI | APK |
+|---|---|
+| armeabi-v7a | ~27.7 MB |
+| arm64-v8a | ~30.9 MB (real phones) |
+| x86_64 | ~33.2 MB (emulators) |
 
-## Day 4–5
+Release is currently **debug-signed** — fine for sideloading, not for Play
+Store distribution.
 
-Settings polish, templates, auth polish, loading animation, test on a real
-phone + real printer, demo video, handover. Phase 2 (fiscal) is weeks of
-tax-authority onboarding, not days.
+---
+
+## Printing
+
+- **Bluetooth Classic (SPP/RFCOMM)** is the supported in-app transport.
+  Pair the printer in Android first, then Settings → Printer → Scan → Connect →
+  Test print. Android 12+ prompts for Bluetooth permissions.
+- **Paper width** defaults to **80 mm**; change it in Settings → Printer →
+  Paper width (58/80). The PDF preview's A4/58/80 tabs are preview-only and do
+  not change the printer setting.
+- **USB/OTG** is **not implemented** in the app. A USB printer can only be used
+  through the PDF's system-print dialog, and only if the phone has a compatible
+  print service. See `usb-otg-printer-plan.md` for the design.
+- **iOS** cannot use non-MFi Bluetooth printers; PDF remains available.
+
+Font choice and slashed zero in the style editor apply to the PDF and the
+on-screen preview. Thermal printing uses the printer's built-in font —
+the UI says so.
+
+---
+
+## Project structure
+
+```
+lib/
+  core/
+    data/        Drift database, repositories, receipt model, style model
+    providers/   Riverpod providers, sale state machine, printer state
+    routing/     GoRouter (auth gate, shell, settings, style editor)
+    services/    ESC/POS, PDF, backup, printer adapter, fiscal stub
+    theme/       v3 tokens, light/dark themes
+    utils/       money, receipt formatting, PIN hashing
+    widgets/     shared UI (shell, cards, dialogs)
+  features/
+    onboarding/  welcome guide, register, create PIN, loading
+    auth/        PIN, recovery, forgot PIN
+    dashboard/   stats, recent sales
+    sale/        cart → checkout → payment, celebration, success
+    products/    products, categories, customers
+    receipts/    list, detail, PDF preview, style action
+    reports/     7/30/90 days, CSV
+    settings/    business, printer, backup, receipt style editor
+    templates/   saved templates
+  l10n/          ARB sources + generated delegates
+packages/
+  pos_universal_printer_android/   local Android printer plugin fork
+test/                             194 tests
+tool/generate_bpos_icons.ps1      launcher icon generator
+```
+
+### Database
+
+Schema **v6**. Migrations are additive and tested from v1 → v6:
+`businesses.receiptStyleJson` and `sales.receiptStyleJson` were added in v6.
+Style resolution is: frozen sale style → business style → shipped default.
+Historical receipts are never rewritten.
+
+---
+
+## Documentation
+
+- [`walkthrough.md`](walkthrough.md) — authoritative project record and decisions
+- [`day3-hardware-test-checklist.md`](day3-hardware-test-checklist.md) — real phone + printer pass
+- [`usb-otg-printer-plan.md`](usb-otg-printer-plan.md) — USB/OTG design (plan only)
+- [`halmashauri-style-customization-understanding.md`](halmashauri-style-customization-understanding.md) — style feature analysis
+
+---
+
+## Known limitations
+
+- Release APK is debug-signed.
+- USB/OTG printing is planned, not implemented.
+- Font and slashed zero are PDF/on-screen only (thermal uses the printer font).
+- Fiscalization is Phase 2; the app never fabricates fiscal data or claims.
+- The latest style options still need a 58 mm / 80 mm print check on the
+  client's printer (`GS !` size support varies by model).
+- The in-app printer connection is not auto-restored after an app restart;
+  reconnect in Settings → Printer.
+
+---
+
+## License
+
+Private client project. All rights reserved unless agreed otherwise.
