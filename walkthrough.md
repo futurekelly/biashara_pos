@@ -1,0 +1,420 @@
+# Biashara POS — Walkthrough
+
+**Date:** 4 December 2026
+**Build state:** v1 candidate · Android-first · offline-only (SQLite/Drift)
+**Primary client use:** Halmashauri-style payment receipts (STAKABADHI YA MALIPO)
+**Current verification:** `flutter analyze` 0 issues · `flutter test` 194/194 passing
+
+---
+
+## 1. Where the project stands
+
+Biashara POS is an offline-first Flutter POS/receipt app for a Tanzanian
+business. There is no backend, no account and no cloud dependency. The client
+primarily uses it for **Halmashauri (council) payment receipts**, though the
+regular retail sale flow still exists.
+
+The app is already built through Stage 2 (Halmashauri-first) and includes:
+
+- Full sale flow: products, cart, discount (hidden for Halmashauri), customer,
+  payment, receipt success.
+- Halmashauri receipts: `Na.` UUID v4, `Kumb. Na.` (fixed prefix + 10-digit
+  counter), DHH/MM/YYYY HH:MM:SS dates, Maelezo/Kiasi, JUMLA, Mpokea Fedha +
+  Mlipaji, genuine QR payload, frozen template per sale.
+- Thermal 58 mm / 80 mm and A4 PDF receipts, Bluetooth printing, reprint, void,
+  share/download.
+- Products, customers, categories, receipts, reports (7/30/90 days), settings,
+  printer settings, backup/restore/CSV.
+- PIN + recovery code + biometrics, onboarding (welcome, register, create PIN,
+  loading).
+- Database schema **v6** with migrations and demo-data isolation.
+
+### Working build configuration (must be preserved)
+
+| Component | Version / setting |
+|---|---|
+| Flutter / Dart | 3.50.1 / 3.14.0 (per README) |
+| Android Gradle Plugin | 9.3.1 |
+| Kotlin | 2.4.20 |
+| Gradle wrapper | 9.5.0 |
+| Java | 21 (app compiles with Java 17 compatibility) |
+| Printer plugin | local fork `packages/pos_universal_printer_android` + `dependency_overrides` |
+
+Do **not** downgrade Gradle/Kotlin or replace the local printer plugin.
+
+---
+
+## 2. This session — what was done
+
+### 2.1 Source backup
+
+A full source backup was created before any edit:
+
+- **File:** `C:\Users\FutureTech\biashara-pos-BACKUP-2026-12-04.zip`
+- **Size:** 1,697,785 bytes (~1.62 MB)
+- **Excluded:** `build/`, `.dart_tool/`, `.gradle/`, `.idea/`
+- **Staging copy:** `C:\Users\FutureTech\bpos-backup-stage` (safe to delete)
+
+A second snapshot, `biashara-pos-BACKUP-2026-12-04-postC.zip` (1,712,732
+bytes), was created after Feature C and before the final four packages.
+
+Important: the release APK on the Desktop is **not** a source backup. This ZIP
+is the rollback point.
+
+### 2.2 Baseline verification (before changes)
+
+| Command | Result |
+|---|---|
+| `flutter analyze` | No issues found |
+| `flutter test` | 149/149 passed |
+
+### 2.3 Feature A — Interactive welcome guide (handoff item 8)
+
+The old welcome screen displayed a fake receipt (“Isinya Feeds 90kg”,
+“Mchele 5kg”, `TSH 19,234`) and had no guide or progress. It was replaced with
+a five-page, receipt-focused onboarding carousel.
+
+**Pages (EN / SW):**
+
+| # | English | Kiswahili |
+|---|---|---|
+| 1 | Welcome to BPOS | Karibu kwenye BPOS |
+| 2 | Print receipts fast | Chapisha risiti kwa haraka |
+| 3 | Record every sale easily | Rekodi kila mauzo kwa urahisi |
+| 4 | Share, reprint, keep | Shiriki, chapisha tena, hifadhi |
+| 5 | Your data stays yours | Data yako inabaki kwako |
+
+**Behavior**
+
+- Swipe or tap **Next** to move through the pages.
+- Five progress dots, with a localized accessibility label (“Page x of 5”).
+- **Skip** jumps to business setup from any page.
+- The final CTA changes to **Start using BPOS** and opens `/register`.
+- **Restore from backup** remains available on every page, so an existing user
+  is never trapped in the guide.
+- System back returns to the previous page; from page 1 it exits normally.
+- Page transitions are instant when **Reduce animations** is on.
+- Each page scrolls independently, so long Swahili copy and large text scaling
+  cannot overflow.
+- The English/Swahili chips and the existing design system were preserved:
+  `GlassHeroCard`, `GradientButton`, `ChoiceChip`, Inter, navy/emerald tokens.
+
+**PIN stays optional.** Create PIN keeps its existing “Skip for now”, and a PIN
+can still be added later in Settings → Security. No PIN step was added to the
+guide (this intentionally relaxes the handoff’s “Welcome → Register → Create
+PIN” progress wording, per the owner’s decision).
+
+**Files changed / added**
+
+| File | Change |
+|---|---|
+| `lib/features/onboarding/welcome_screen.dart` | Rewritten as a five-page `PageView` guide |
+| `lib/core/widgets/onboarding_progress.dart` | New `OnboardingDots` widget |
+| `lib/l10n/app_en.arb` | Guide copy + updated welcome title/subtitle/CTA |
+| `lib/l10n/app_sw.arb` | Swahili guide copy |
+| `lib/l10n/app_localizations*.dart` | Regenerated with `flutter gen-l10n` |
+| `test/widget_test.dart` | Updated welcome assertions; added paging, Skip, SW tests |
+| `test/onboarding_overflow_test.dart` | New 360×800 overflow test (EN + SW, all pages) |
+
+**Not touched:** database/schema, routing, receipt engine, Halmashauri rules,
+Android Gradle, printer plugin, backup service.
+
+### 2.4 Verification after Feature A
+
+| Check | Result |
+|---|---|
+| `flutter gen-l10n` | Completed, no ARB errors |
+| `flutter analyze` | No issues found |
+| `flutter test` | **160/160 passed** (149 baseline + 11 new) |
+| Emulator smoke check | Owner confirmed the updated guide looks good |
+
+The 11 new tests cover:
+
+1. Five-page navigation to the final CTA.
+2. Skip opening business setup.
+3. Swahili copy (`Karibu kwenye BPOS`, `Endelea`, `Ruka`).
+4. No overflow at 360×800 in English.
+5. No overflow at 360×800 in Swahili.
+6. Celebration appears when `celebrate=1` is present.
+7. No celebration when opening a receipt without the flag.
+8. Reduce Animations suppresses the celebration.
+9. Wide-screen thermal preview caps (300/414).
+10. Swahili bottom-nav labels fit at 360×800.
+11. Swahili success actions fit at 360×800.
+
+### 2.5 Feature C — Successful-sale celebration (handoff item 9)
+
+Implemented 4 December 2026.
+
+- `lib/features/sale/sale_celebration.dart` — pure-Flutter particle burst and
+  a drawn check (one `AnimationController`, two `CustomPainter`s). No Lottie or
+  confetti package, no assets, no build changes.
+- `receipt_success_screen.dart` — renders the celebration only when the
+  `celebrate` flag is set; otherwise keeps the previous static/scale-pop check.
+- Both the app's **Reduce animations** setting and Android's system animation
+  setting suppress the burst.
+- `app_router.dart` reads `celebrate=1`; `sale_screen.dart` adds it only after
+  `completeSale()` returns a saved sale. Opening an old receipt never
+  celebrates.
+- `test/receipt_success_celebration_test.dart` covers all three paths.
+
+The Desktop APK `biashara-pos-FeatureA-2026-12-04-release.apk` was built
+**before** Feature C. Rebuild it later if a post-C binary backup is wanted.
+
+### 2.6 Final four packages (4 December 2026)
+
+**Thermal preview zoom.** `receipt_pdf_preview_screen.dart` now caps the
+58 mm preview at 300 px and 80 mm at 414 px (was 244/336), preserving the
+80:58 ratio on wide screens; PDF and print dimensions are untouched. The
+preview tests were updated and a 500 px wide-screen assertion added.
+
+**Day 4 quick wins.** PIN-disable confirmation copy, localized "Try again",
+localized "Phase 2" chip, localized bottom navigation (EN/SW, verified at
+360×800), responsive success actions in Swahili, localized template
+recurrence + delete confirmation, honest "Export all sales (CSV)" label, and
+scale-down report stat values.
+
+Deferred by design (documented, not forgotten): amber accent contrast (a
+Wonder v3 design decision), Share-vs-Download distinction, PIN attempt
+limiting, and persisting the last-backup timestamp.
+
+**App icon / logo.** Navy + emerald receipt/check mark generated for all five
+legacy densities plus a 432 px adaptive foreground
+(`drawable-nodpi/ic_launcher_foreground.png`,
+`mipmap-anydpi-v26/ic_launcher.xml`). Launcher label changed from
+`biashara_pos` to **Biashara POS**. Generator:
+`tool/generate_bpos_icons.ps1` (System.Drawing, no dependencies).
+
+**Light release build.** `flutter build apk --release --split-per-abi`:
+
+| ABI | APK size |
+|---|---|
+| armeabi-v7a | 27.7 MB |
+| arm64-v8a | 30.8 MB |
+| x86_64 | 33.0 MB |
+
+The x86_64 APK was installed on the Pixel emulator with `adb install -r`
+(Success); the launcher icon and **Biashara POS** label were confirmed.
+
+Previous universal APK: 83.4 MB. Release remains debug-signed (sideload).
+
+### 2.7 Halmashauri receipt style customization (13 December 2026)
+
+The client can now change how each section of the Halmashauri receipt looks —
+never what it says. Kumb. Na., Na., Tarehe, totals, the QR payload and the
+MWISHO footer are untouched by styling.
+
+**Model and storage**
+- `lib/core/data/receipt_style.dart`: `ReceiptStyle` with 14 sections
+  (`businessName`, `title`, `reference`, `date`, `voided`, `separator`,
+  `itemsHeader`, `maelezoDivider`, `itemRows`, `numbers`, `total`, `parties`,
+  `qr`, `footer`). Per section: font (mono/sans, PDF only), size (4 thermal
+  steps), bold, align. Extras: separator char/count/bold, divider
+  none/dotted/dashed/solid, slashed zero, amount in words.
+- JSON with a `version` key; missing/invalid fields fall back to that section's
+  shipped default (a corrupt style can never break a print).
+- **Schema v6**: `businesses.receiptStyleJson` and `sales.receiptStyleJson`.
+  The business is backfilled with the default; sales stay `NULL` and fall back
+  to the business style. A Halmashauri sale **freezes** its style at
+  `recordSale`; changing the business style later never rewrites history.
+- Backup/restore carries both columns.
+
+**Renderers**
+- Thermal (`escpos_receipt.dart`): bold/align per section, separator char/count,
+  dividers, centred reference block, amount in words, `GS !` size bytes emitted
+  through the builder's raw-byte seam. Default style emits **no** `GS !` bytes,
+  so the un-customised output is byte-identical to before.
+- PDF (`pdf_service.dart`): font, size, bold, align, separator, divider,
+  centred reference, amount in words, and a **drawn** slashed zero (the `pdf`
+  package has no font-feature support).
+- On-screen card (`HalmashauriReceiptCard`): applies the same style, so the
+  screen, PDF and print agree.
+- Fixed defects found during the audit: clipped business name (now wrapped),
+  dashed/solid dividers rendering identically (now distinct), and the
+  on-screen card ignoring the style entirely.
+
+**Editor**
+- `lib/features/settings/receipt_style_screen.dart`, reachable from
+  **Settings → Receipt style** (business default) and the **tune** action on a
+  Halmashauri receipt (that sale only, with “use as default”).
+- Live preview at the business paper width, per-section expansion tiles, reset
+  to default, Save/Cancel. Font and slashed zero are labelled “PDF/on-screen
+  only — thermal uses the printer's font”.
+
+**Tests added**: style model/JSON/words (10), frozen-style rule (4), renderer
+behaviour including default-byte identity (14), editor save/cancel/per-sale
+(5), v5→v6 migration (1).
+
+**Not in scope**: font/slashed zero on thermal (printer font), section labels
+and column names (wording, not styling), QR payload/Kumb. Na./Na. (frozen
+data), business address/phone/TIN on Halmashauri receipts (awaiting client
+decision).
+
+---
+
+## 3. Decisions locked in
+
+- The client’s primary workflow is **Halmashauri payment receipts**, not generic
+  goods retail. Onboarding copy is receipt-focused and general enough for both.
+- **BPOS** is used as the short product name in the guide; the app remains
+  “Biashara POS”.
+- **PIN is optional** and remains settable in Settings → Security.
+- Welcome guide copy is owned/reviewed by the project owner; Swahili wording can
+  be adjusted without code changes beyond the ARB files.
+- Missing reference documents (`flutter-handoff.md`, the style guide, hardware
+  checklist, preview PDFs) are intentionally ignored for this stage.
+
+---
+
+## 4. What’s next (recommended order)
+
+### 4.1 Feature C — Successful-sale celebration (done)
+
+Implemented — see §2.5. Remaining for this item: a visual check on the
+emulator (make a sale, confirm the burst + check draw) and, later, a
+Reduce-Animations check on a real phone.
+
+### 4.2 Thermal preview zoom (done)
+
+Implemented — see §2.6. Preview caps are now 300 px (58 mm) and 414 px
+(80 mm), preview-only. A tap-to-zoom/fullscreen view remains a future polish
+option.
+
+### 4.3 Day 4 quick wins — done (three items deferred)
+
+Status: rows 1, 2, 4, 5, 6 and 7 below are implemented (row 4 was verified;
+no layout change was needed). Rows 3, 8 and 9 are deferred by design.
+
+| Priority | Issue | Location | Fix |
+|---|---|---|---|
+| High | Disabling PIN shows “Skip for now” as the confirmation body | `settings_screen.dart:255-260` | Proper “Turn off PIN lock?” copy in EN/SW |
+| High | Bottom-nav labels, `ErrorState` “Try again”, printer “Phase 2” chip are hardcoded English | `app_shell.dart`, `common_widgets.dart:427`, `printer_settings_screen.dart:145` | Use existing `nav*`/`retry` keys; add a Phase 2 key |
+| High | White text on amber accent (~2.1:1 contrast) | `app_theme.dart`, `GradientButton`, success check | Luminance-aware `onPrimary` or darker amber |
+| Medium | Success action row may squeeze in Swahili on narrow phones | `receipt_success_screen.dart:128-154` | Wrap / 2×2 fallback |
+| Medium | Reports CSV ignores the 7/30/90 selection — exports all sales | `reports_screen.dart:120-129`, `backup_service.dart:291-316` | Label “all sales” or add a range parameter |
+| Medium | Report stat tiles truncate large totals | `reports_screen.dart:54-75` | `FittedBox` or 2-column layout |
+| Medium | Templates show raw recurrence and delete without confirm | `templates_screen.dart:31-44` | Localized labels + confirm |
+| Medium | “Last backup” resets to “Never” after restart | `backup_screen.dart:14-16` | Derive latest file from documents dir (no schema change) |
+| Low | Share and Download open the same PDF preview | `receipt_success_screen.dart:131-144` | Rename or make actions distinct |
+
+### 4.4 Feature B — App icon / logo (done)
+
+Implemented — see §2.6. Navy + emerald mark, legacy and adaptive icons, and
+the Biashara POS launcher label.
+
+- Replace the default Flutter launcher icon with a navy + emerald BPOS mark.
+- Generate legacy densities and an adaptive icon (`mipmap-anydpi-v26`).
+- Optionally change the launcher label from `biashara_pos` to **Biashara POS**.
+- Do **not** brand the receipt itself (per the client instruction).
+- No new packages; icon assets are generated offline.
+
+### 4.5 Hardware verification (owner, real device)
+
+Step-by-step: **`day3-hardware-test-checklist.md`**.
+
+Still required before release:
+
+1. Full journey on a real Android phone: register → dashboard → new sale →
+   payment → receipt success → receipt detail → print/share.
+2. Real Bluetooth thermal printer: 58 mm and 80 mm, totals/QR correct, reprint
+   from Receipt Detail.
+3. Scan the printed QR and confirm Kumb. Na., date, time, Na., total.
+4. Android 12+ Bluetooth permission flow (pairing, connect, “no printer” state).
+5. PDF share sheet → WhatsApp, and image picking.
+6. 14-character receipt-number barcode width on 58 mm paper.
+
+### 4.6 Release + clean ZIP
+
+Light release built — see §2.6. Remaining: install the arm64 APK on the real
+phone. Final ZIP: `biashara-pos-v1-2026-12-04.zip`.
+
+1. `flutter clean`
+2. `flutter pub get`
+3. `flutter gen-l10n`
+4. `dart run build_runner build`
+5. `flutter analyze`
+6. `flutter test`
+7. `flutter build apk --debug` (build-validation step)
+8. Release build + report APK size
+9. Export a ZIP of the whole project excluding `build/` and `.dart_tool/`
+
+Note: the release build is currently **debug-signed** (`android/app/build.gradle.kts`),
+which is fine for sideloading but not for store distribution.
+
+---
+
+## 5. Guardrails (never break these)
+
+- Never fabricate TRA/fiscal data or “verified receipt” claims.
+- Never change Halmashauri Stage 2 behavior: receipt numbers, `Kumb. Na.`,
+  `Na.`, QR payload, frozen template, VAT/discount off for Halmashauri.
+- Do not change the database schema without a migration **and** a migration test.
+- Every user-visible string in both `app_en.arb` and `app_sw.arb`.
+- Do not modify Android Gradle settings or the local printer-plugin setup.
+- Keep a source backup before large changes.
+- Verify with `flutter analyze` + `flutter test` before calling a step done.
+
+---
+
+## 6. How to run and verify
+
+```sh
+flutter pub get
+flutter gen-l10n
+dart run build_runner build
+flutter analyze
+flutter test
+flutter run
+```
+
+The welcome guide only appears **before setup**. To see it again on an existing
+emulator install, clear the app data:
+
+- Emulator Settings → Apps → `biashara_pos` → Storage → Clear storage, or
+- Android Studio Device Manager → Wipe Data.
+
+---
+
+## 7. Known notes / limitations
+
+- `README.md` and `handoff-prompt.md` still describe the earlier plan; this file
+  records the current state and decisions.
+- Launcher icon and label are now **Biashara POS** (Feature B).
+- Release signing is still the debug key.
+- Light APK sizes (13 Dec, with the style editor): armeabi-v7a 27.7 MB,
+  arm64-v8a 30.9 MB, x86_64 33.2 MB.
+- In-app ESC/POS printing is **Bluetooth Classic only**. USB is available only
+  through the Android PDF print service; TCP 9100 exists in the plugin but is
+  not exposed in the app UI.
+- Halmashauri receipts are **QR-only** (no Code 128 barcode). The standard
+  template keeps its Code 128 barcode. Halmashauri QR size: 96 pt in PDF,
+  144 px on screen; the ESC/POS printed QR remains the plugin's module size 4
+  until a real printer/scanner test proves a smaller module is safe.
+- USB/OTG printing is **planned, not implemented** — see
+  `usb-otg-printer-plan.md`.
+- Missing spec files referenced by `handoff-prompt.md` are not present in this
+  folder and are intentionally out of scope for now.
+- My shell tool is intermittently blocked in this environment; verification
+  commands were run through the session’s `!` shell and their outputs recorded
+  above.
+
+---
+
+## 8. Quick status
+
+- [x] Source backup created
+- [x] Baseline analyze/tests green
+- [x] Feature A — welcome guide, progress, Skip, EN/SW, PIN optional
+- [x] Automated tests green (194/194)
+- [x] Emulator smoke check of the update
+- [ ] Full manual walkthrough of all five pages / dark mode / back behavior
+- [x] Feature C — celebration
+- [ ] Emulator visual check of the celebration
+- [x] Thermal preview zoom
+- [x] Day 4 quick wins (three items deferred by design)
+- [x] Feature B — icon/logo
+- [ ] Hardware (phone + printer) verification
+- [x] Light release build (split-per-ABI: 27.7 / 30.9 / 33.2 MB, 13 Dec)
+- [x] x86_64 release installed on the Pixel emulator (icon + label confirmed)
+- [ ] Install the arm64 release on the real phone
+- [x] Clean ZIP export (biashara-pos-v1-2026-12-04.zip)

@@ -1,0 +1,73 @@
+name: biashara_pos
+description: "Biashara POS — offline-first point of sale for Tanzanian small shops."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.35.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  go_router: ^14.8.1
+  drift: ^2.28.1
+  sqlite3_flutter_libs: ^0.5.24
+  path_provider: ^2.1.5
+  path: ^1.9.0
+  intl: ^0.20.2
+  local_auth: ^2.3.0
+  share_plus: ^11.0.0
+  file_picker: ^10.3.10
+  crypto: ^3.0.6
+  material_ui: ^1.12.0
+  cupertino_ui: ^1.1.7
+  barcode_widget: ^2.0.4
+  mobile_scanner: ^7.5.0
+  pdf: ^3.13.1
+  printing: ^5.15.1
+  pos_universal_printer: ^0.2.11
+  permission_handler: ^12.0.0
+  image_picker: ^1.2.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  drift_dev: ^2.28.1
+  build_runner: ^2.4.15
+  # Direct dep only for test/migration_test.dart, which builds a raw v1
+  # database with sqlite3 to verify the v1 -> v2 migration.
+  sqlite3: ^3.9.2
+
+flutter:
+  uses-material-design: true
+  generate: true
+  assets:
+    - assets/fonts/
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/JetBrainsMono-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/JetBrainsMono-Bold.ttf
+          weight: 700
+
+dependency_overrides:
+  pos_universal_printer_android:
+    path: packages/pos_universal_printer_android

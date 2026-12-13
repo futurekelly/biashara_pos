@@ -1,0 +1,22 @@
+name: pos_universal_printer_android
+description: Android implementation for pos_universal_printer.
+version: 0.1.1
+homepage: https://github.com/fadhilmuhaimin/pos_universal_printer
+repository: https://github.com/fadhilmuhaimin/pos_universal_printer
+
+environment:
+  sdk: ">=3.2.0 <4.0.0"
+  flutter: ">=3.19.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  pos_universal_printer: ^0.2.10
+
+flutter:
+  plugin:
+    implements: pos_universal_printer
+    platforms:
+      android:
+        package: dev.posuniversal.printer
+        pluginClass: PosUniversalPrinterPlugin
