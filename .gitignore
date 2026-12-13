@@ -31,6 +31,7 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
+**/build/
 /coverage/
 
 # Symbolication related
@@ -53,7 +54,12 @@ app.*.map.json
 # Backups / staging copies
 *.zip
 *.bak
+*.backup
 /android/settings.gradle.kts.backup
+
+# Internal process notes — kept locally, not published
+handoff-prompt.md
+prompt_rejected_by_muse.md
 
 # Reference receipt photos: they contain a real council receipt and a real
 # customer's printed sale. Keep them local; do not publish them.
