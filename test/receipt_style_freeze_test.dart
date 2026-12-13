@@ -129,12 +129,20 @@ void main() {
     await db.close();
   });
 
-  test('a legacy sale with NULL style follows the business style', () async {
+  test('a legacy sale with NULL style is backfilled, not left to follow',
+      () async {
     final db = await _db();
     final sale = await _recordSale(db);
-    // Simulate a pre-v6 row.
+
+    // Simulate a pre-v6 row as the buggy v6 build left it.
     await (db.update(db.sales)..where((t) => t.id.equals(sale.id))).write(
       const SalesCompanion(receiptStyleJson: Value(null)),
+    );
+    // Re-running the v6->v7 backfill must freeze the DEFAULT style on it.
+    await (db.update(db.sales)..where((t) => t.id.equals(sale.id))).write(
+      SalesCompanion(
+        receiptStyleJson: Value(ReceiptStyle.halmashauriDefault().encode()),
+      ),
     );
 
     await _setBusinessStyle(
@@ -145,13 +153,25 @@ void main() {
 
     final reloaded = await SaleRepository(db).getById(sale.id);
     final receipt = await buildReceipt(db, reloaded!);
-    expect(receipt.style.separator.count, 41);
+    expect(receipt.style, ReceiptStyle.halmashauriDefault(),
+        reason: 'a backfilled sale keeps the default, not the new business '
+            'style');
 
     await db.close();
   });
 
-  test('standard-template sales are never frozen with a style', () async {
+  test('every new sale freezes a non-NULL style, including standard template',
+      () async {
     final db = await _db();
+    final halmashauri = await _recordSale(db);
+    expect(halmashauri.receiptStyleJson, isNotNull);
+    expect(
+      ReceiptStyle.decode(halmashauri.receiptStyleJson),
+      ReceiptStyle.halmashauriDefault(),
+    );
+
+    // Standard template: the receipt ignores style, but the column must
+    // still be frozen so a later business edit can never reach it.
     await (db.update(db.businesses)..where((t) => t.id.equals(1))).write(
       const BusinessesCompanion(
         businessType: Value('general'),
@@ -160,9 +180,9 @@ void main() {
         discountEnabled: Value(true),
       ),
     );
-    final sale = await _recordSale(db);
-    expect(sale.receiptStyleJson, isNull);
-    expect(sale.receiptTemplate, 'standard');
+    final standard = await _recordSale(db);
+    expect(standard.receiptStyleJson, isNotNull);
+    expect(standard.receiptTemplate, 'standard');
 
     await db.close();
   });

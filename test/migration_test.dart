@@ -819,8 +819,8 @@ void main() {
     await tmp.delete(recursive: true);
   });
 
-  test('v5 database migrates to v6: default style on the business, '
-      'sales keep NULL', () async {
+  test('v5 database migrates to v7: default style on the business, '
+      'every sale frozen with the default', () async {
     final tmp = await Directory.systemTemp.createTemp('biashara-migrate-v6');
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     // _openV4Db stamps 4; the v5 step adds na_ref. Bump the stamp to 5 by
@@ -844,8 +844,13 @@ void main() {
     expect(decoded, ReceiptStyle.halmashauriDefault());
 
     final sale = (await db.select(db.sales).get()).single;
-    expect(sale.receiptStyleJson, isNull,
-        reason: 'historical sales fall back to the business style');
+    // Correction: a pre-v6 sale is backfilled with the DEFAULT style, not
+    // left NULL. NULL would mean "follow the business style", so a later
+    // business edit would rewrite this historical receipt.
+    expect(sale.receiptStyleJson, isNotNull,
+        reason: 'historical sales are frozen with the default style');
+    expect(ReceiptStyle.decode(sale.receiptStyleJson),
+        ReceiptStyle.halmashauriDefault());
     // Nothing else changed.
     expect(sale.receiptNo, '20261201-0001');
     expect(sale.kumbNo, 'MC1353562023000262024250000000000');

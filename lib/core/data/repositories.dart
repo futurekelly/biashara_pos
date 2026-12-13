@@ -382,13 +382,13 @@ class SaleRepository {
       final naRef = generateNaRef();
       final business = await db.getBusiness();
       final template = effectiveBusinessTemplate(business);
-      // v6: freeze the business's CURRENT Halmashauri style on the sale.
-      // Only Halmashauri sales carry a style; standard-template sales keep
-      // NULL so they are never affected by the style editor.
-      final styleJson = template == ReceiptTemplate.halmashauri
-          ? (business?.receiptStyleJson ??
-              ReceiptStyle.halmashauriDefault().encode())
-          : null;
+      // v6: freeze the business's CURRENT style on every sale, regardless
+      // of template. A standard-template receipt simply ignores the style,
+      // but the value must be non-NULL: NULL means "fall back to the
+      // business style", which would let a later business edit rewrite
+      // this receipt (the v3 -> v4 template bug).
+      final styleJson = business?.receiptStyleJson ??
+          ReceiptStyle.halmashauriDefault().encode();
       final saleId = await db.into(db.sales).insert(
             SalesCompanion.insert(
               receiptNo: receiptNo,

@@ -308,7 +308,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -389,16 +389,37 @@ class AppDatabase extends _$AppDatabase {
             throw UnsupportedError('Unknown database version $from');
           }
           // v5 -> v6 (Halmashauri receipt style): two ADD-only columns.
-          // The business gets the DEFAULT style (the look it prints
-          // today); sales stay NULL and therefore fall back to the
-          // business style at render time — historical receipts are not
-          // rewritten by this migration. No rows are deleted or altered
-          // beyond adding the default style to the business row.
+          //
+          // BOTH the business and EVERY existing sale are backfilled with
+          // the DEFAULT style JSON. The business needs it so it has a
+          // starting style. The sales need it for a subtler reason: a NULL
+          // sale style means "fall back to the business style at render
+          // time", so editing the business style later would silently
+          // rewrite every historical receipt — exactly the v3 -> v4
+          // template bug. Freezing the default style on each old sale
+          // makes history immutable from the moment of migration.
           if (from < 6) {
             await m.addColumn(businesses, businesses.receiptStyleJson);
             await m.addColumn(sales, sales.receiptStyleJson);
             await customStatement(
               'UPDATE businesses SET receipt_style_json = ? '
+              'WHERE receipt_style_json IS NULL',
+              [ReceiptStyle.halmashauriDefault().encode()],
+            );
+            await customStatement(
+              'UPDATE sales SET receipt_style_json = ? '
+              'WHERE receipt_style_json IS NULL',
+              [ReceiptStyle.halmashauriDefault().encode()],
+            );
+          }
+          // v6 -> v7 (frozen-style correction): the first v6 build left
+          // sales NULL, which re-introduced the fallback hole above. Any
+          // device that already ran it still has those NULL rows, so the
+          // same backfill runs once more. Idempotent: it only touches
+          // NULLs, never a style a sale already carries.
+          if (from < 7) {
+            await customStatement(
+              'UPDATE sales SET receipt_style_json = ? '
               'WHERE receipt_style_json IS NULL',
               [ReceiptStyle.halmashauriDefault().encode()],
             );
@@ -755,10 +776,12 @@ class AppDatabase extends _$AppDatabase {
         // it, like recordSale does, so they never follow a later
         // business type/template change.
         receiptTemplate: const Value('standard'),
-        // v6: demo sales are standard-template rows, so they are not
-        // styled by the Halmashauri style editor. NULL = fall back at
-        // render time, which for the standard template ignores style.
-        receiptStyleJson: const Value(null),
+        // v6/v7: every sale carries a frozen style — never NULL, because
+        // NULL falls back to the live business style. Demo sales are
+        // standard-template rows that ignore the style, but the value is
+        // still written explicitly.
+        receiptStyleJson:
+            Value(ReceiptStyle.halmashauriDefault().encode()),
         // v5: every sale row carries its own frozen Na. reference.
         naRef: Value(generateNaRef()),
         // v3: seed sales are demo rows (see loadDemoData).

@@ -27,7 +27,7 @@ The app is already built through Stage 2 (Halmashauri-first) and includes:
   printer settings, backup/restore/CSV.
 - PIN + recovery code + biometrics, onboarding (welcome, register, create PIN,
   loading).
-- Database schema **v6** with migrations and demo-data isolation.
+- Database schema **v7** with migrations and demo-data isolation.
 
 ### Working build configuration (must be preserved)
 
@@ -249,6 +249,34 @@ behaviour including default-byte identity (14), editor save/cancel/per-sale
 and column names (wording, not styling), QR payload/Kumb. Na./Na. (frozen
 data), business address/phone/TIN on Halmashauri receipts (awaiting client
 decision).
+
+### 2.8 Frozen-style correction (schema v7)
+
+A late correction exposed a real defect in the first v6 implementation: v6
+backfilled the business style but left `sales.receiptStyleJson` **NULL**, and
+NULL meant "fall back to the business style at render time". Editing the
+business style would therefore have rewritten every historical receipt — the
+same class of bug as the old v3→v4 template issue.
+
+Fixed by:
+
+1. v6 now backfills the **default style onto every existing sale**, not just
+   the business row.
+2. A **v6→v7** step re-runs that backfill, idempotently, so a device that
+   already ran the buggy v6 build (the emulator) is repaired. It only touches
+   NULL rows and never overwrites a frozen style.
+3. `recordSale` freezes a **non-NULL** style on **every** sale, including
+   standard-template sales that ignore styling.
+4. Demo seed sales write an explicit default style.
+5. Backup restore defaults a missing style to the shipped default, never NULL.
+6. `buildReceipt` still resolves frozen style → shipped default; the business
+   style is no longer a fallback that history depends on.
+
+Tests: a v5 database migrates with every sale frozen; a backfilled sale keeps
+the default after a business-style edit; new Halmashauri and standard sales
+both freeze a non-NULL style.
+
+**Verification:** `flutter analyze` 0 issues · `flutter test` **194/194**.
 
 ---
 

@@ -49,7 +49,7 @@ The client's primary workflow is **Halmashauri payment receipts**
 | Framework | Flutter 3.50.1 / Dart 3.14.0 |
 | State | Riverpod |
 | Routing | GoRouter |
-| Database | Drift (SQLite), schema **v6** |
+| Database | Drift (SQLite), schema **v7** |
 | Localization | ARB + `flutter gen-l10n` (en, sw) |
 | Printing | `pos_universal_printer` 0.2.11 + local Android fork |
 | PDF | `pdf` + `printing` |
@@ -143,10 +143,15 @@ tool/generate_bpos_icons.ps1      launcher icon generator
 
 ### Database
 
-Schema **v6**. Migrations are additive and tested from v1 → v6:
-`businesses.receiptStyleJson` and `sales.receiptStyleJson` were added in v6.
-Style resolution is: frozen sale style → business style → shipped default.
-Historical receipts are never rewritten.
+Schema **v7**. Migrations are additive and tested from v1 → v7:
+`businesses.receiptStyleJson` and `sales.receiptStyleJson` were added in v6,
+and v7 backfills the default style onto any sale still holding NULL.
+
+Every sale stores a **frozen, non-NULL style** at creation (business and
+standard templates alike). Style resolution is therefore: frozen sale style →
+shipped default. A `NULL` is treated as the default, never as "follow the
+live business style", so editing the business style can never rewrite a
+historical receipt.
 
 ---
 

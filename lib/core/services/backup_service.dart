@@ -213,9 +213,13 @@ class LocalBackupService implements BackupService {
           receivedBy: Value(row['receivedBy'] as String?),
           paidBy: Value(row['paidBy'] as String?),
           receiptTemplate: Value(row['receiptTemplate'] as String?),
-          // v6: the frozen style. Absent in older backups → NULL, which
-          // means "follow the business style" exactly like before.
-          receiptStyleJson: Value(row['receiptStyleJson'] as String?),
+          // v6/v7: the frozen style. Absent in older backups → the
+          // shipped default, never NULL (NULL would make the restored
+          // sale follow later business-style edits).
+          receiptStyleJson: Value(
+            row['receiptStyleJson'] as String? ??
+                ReceiptStyle.halmashauriDefault().encode(),
+          ),
         ),
         db.sales,
       );
