@@ -174,10 +174,11 @@ Future<Receipt> buildReceipt(
     receivedBy: sale.receivedBy,
     paidBy: sale.paidBy,
     template: effectiveTemplate(business, sale),
-    // Resolve the style here, once: frozen sale style -> business style ->
-    // shipped default. Missing/corrupt JSON decodes to the default.
-    style: ReceiptStyle.decode(
-      sale.receiptStyleJson ?? business?.receiptStyleJson,
-    ),
+    // The style comes from the SALE only. Every sale is frozen with a
+    // non-NULL style (v7), and decode(null) returns the shipped default,
+    // so a business-style edit can never reach a historical receipt. There
+    // is deliberately no `?? business.receiptStyleJson` fallback: that was
+    // the one line where the v3->v4 template bug could return.
+    style: ReceiptStyle.decode(sale.receiptStyleJson),
   );
 }

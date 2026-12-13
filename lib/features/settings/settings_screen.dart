@@ -14,6 +14,7 @@ import '../../core/utils/money.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/dialog_forms.dart';
 import '../../l10n/app_localizations.dart';
+import 'receipt_style_screen.dart' show ReceiptStyleEditResult;
 
 /// Settings: profile card, Business, Discount, Language, Appearance,
 /// Security, Printer, Data & backup, Fiscalization, About.
@@ -405,7 +406,34 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   title: Text(l10n.receiptStyleTitle),
                   subtitle: Text(l10n.receiptStyleSubtitle),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.push('/settings/receipt-style'),
+                  onTap: () async {
+                    final result = await context
+                        .push<ReceiptStyleEditResult>('/settings/receipt-style');
+                    if (result == null || !context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(l10n.styleSaved),
+                        action: SnackBarAction(
+                          label: l10n.styleUndo,
+                          onPressed: () async {
+                            await ref
+                                .read(businessRepositoryProvider)
+                                .updateBusiness(
+                                  BusinessesCompanion(
+                                    receiptStyleJson: drift.Value(
+                                      result.previous.encode(),
+                                    ),
+                                  ),
+                                );
+                            ref.read(currentBusinessProvider.notifier).state =
+                                await ref
+                                    .read(businessRepositoryProvider)
+                                    .getBusiness();
+                          },
+                        ),
+                      ),
+                    );
+                  },
                 ),
                 if (!isHal)
                   ListTile(

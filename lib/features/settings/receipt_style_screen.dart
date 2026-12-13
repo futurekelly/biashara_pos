@@ -11,15 +11,19 @@ import '../../core/utils/money.dart';
 import '../../l10n/app_localizations.dart';
 import '../receipts/receipt_detail_screen.dart' show HalmashauriReceiptCard;
 
+/// Returned by the editor so the caller can offer Undo.
+class ReceiptStyleEditResult {
+  final ReceiptStyle previous;
+  final int? saleId;
+
+  const ReceiptStyleEditResult({required this.previous, this.saleId});
+}
+
 /// Receipt style editor.
 ///
-/// Two modes:
-/// * [saleId] == null — edits the BUSINESS default (future sales).
-/// * [saleId] != null — edits THIS sale's frozen style; saving freezes it
-///   on the sale and optionally also makes it the business default.
-///
-/// The live preview uses the same [HalmashauriReceiptCard] as the receipt
-/// detail screen, so the preview, the screen and the print agree.
+/// [saleId] == null edits the BUSINESS default (future sales).
+/// [saleId] != null edits THIS sale's frozen style; saving freezes it and
+/// optionally also makes it the business default.
 class ReceiptStyleScreen extends ConsumerStatefulWidget {
   final int? saleId;
 
@@ -32,8 +36,14 @@ class ReceiptStyleScreen extends ConsumerStatefulWidget {
 
 class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
   late ReceiptStyle _draft;
+  late ReceiptStyle _original;
   bool _useAsDefault = false;
   bool _saving = false;
+
+  // Controllers live in the State: creating them in build() resets the
+  // cursor on every keystroke.
+  final _titleCtrl = TextEditingController();
+  final _wordsCtrl = TextEditingController();
 
   bool get _isSale => widget.saleId != null;
 
@@ -41,23 +51,30 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
   void initState() {
     super.initState();
     final business = ref.read(currentBusinessProvider);
-    _draft = ReceiptStyle.decode(business?.receiptStyleJson);
-    if (_isSale) {
-      // A saved sale carries its frozen style; loading it is asynchronous,
-      // so start from the business style and refine once the row arrives.
-      _loadSaleStyle();
-    }
+    _original = ReceiptStyle.decode(business?.receiptStyleJson);
+    _draft = _original;
+    _titleCtrl.text = _draft.titleText ?? '';
+    _wordsCtrl.text = _draft.wordsOverride ?? '';
+    if (_isSale) _loadSaleStyle();
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _wordsCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _loadSaleStyle() async {
     final sale =
         await ref.read(saleRepositoryProvider).getById(widget.saleId!);
     if (!mounted || sale == null) return;
-    final frozen = ReceiptStyle.decode(
-      sale.receiptStyleJson ??
-          ref.read(currentBusinessProvider)?.receiptStyleJson,
-    );
-    setState(() => _draft = frozen);
+    setState(() {
+      _original = ReceiptStyle.decode(sale.receiptStyleJson);
+      _draft = _original;
+      _titleCtrl.text = _draft.titleText ?? '';
+      _wordsCtrl.text = _draft.wordsOverride ?? '';
+    });
   }
 
   void _update(ReceiptStyle next) => setState(() => _draft = next);
@@ -88,7 +105,32 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
       ref.read(currentBusinessProvider.notifier).state =
           await repo.getBusiness();
     }
-    if (mounted) Navigator.of(context).pop(true);
+    if (mounted) {
+      Navigator.of(context).pop(
+        ReceiptStyleEditResult(previous: _original, saleId: widget.saleId),
+      );
+    }
+  }
+
+  Future<void> _confirmReset(AppLocalizations l10n) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.styleResetConfirmTitle),
+        content: Text(l10n.styleResetConfirmBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.confirm),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) _update(ReceiptStyle.halmashauriDefault());
   }
 
   Receipt _sample(AppLocalizations l10n) {
@@ -140,6 +182,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     final l10n = AppLocalizations.of(context)!;
     final business = ref.watch(currentBusinessProvider);
     final paperWidth = business?.paperWidth ?? 80;
+    final paperCap = paperWidth <= 58 ? 32 : 48;
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.receiptStyleTitle),
@@ -169,37 +212,58 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
                       constraints: BoxConstraints(
                         maxWidth: paperWidth <= 58 ? 240 : 300,
                       ),
-                      child: HalmashauriReceiptCard(
-                        receipt: _sample(l10n),
-                      ),
+                      child: HalmashauriReceiptCard(receipt: _sample(l10n)),
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    '$paperWidth mm',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
+                  Text('$paperWidth mm',
+                      style: Theme.of(context).textTheme.bodySmall),
                 ],
               ),
             ),
           ),
-          if (_isSale)
-            SwitchListTile(
-              title: Text(l10n.styleUseAsDefault),
-              value: _useAsDefault,
-              onChanged: (v) => setState(() => _useAsDefault = v),
+          if (_isSale) ...[
+            const SizedBox(height: 8),
+            RadioGroup<bool>(
+              groupValue: _useAsDefault,
+              onChanged: (v) => setState(() => _useAsDefault = v ?? false),
+              child: Column(
+                children: [
+                  RadioListTile<bool>(
+                    value: false,
+                    title: Text(l10n.styleUseAsDefaultOff),
+                  ),
+                  RadioListTile<bool>(
+                    value: true,
+                    title: Text(l10n.styleUseAsDefaultOn),
+                  ),
+                ],
+              ),
             ),
+          ],
           const SizedBox(height: 8),
+          _group(l10n.styleGroupLayout),
+          _separatorTile(l10n, paperCap),
+          _dividerTile(l10n, paperCap),
+          _group(l10n.styleGroupHeader),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.styleHeaderEnabled),
+            value: _draft.headerEnabled,
+            onChanged: (v) => _update(_draft.copyWith(headerEnabled: v)),
+          ),
+          _sectionTile(
+            l10n.styleGroupHeader,
+            _draft.header,
+            (v) => _update(_draft.copyWith(header: v)),
+          ),
           _sectionTile(
             l10n.styleSectionBusinessName,
             _draft.businessName,
             (v) => _update(_draft.copyWith(businessName: v)),
           ),
-          _sectionTile(
-            l10n.styleSectionTitle,
-            _draft.title,
-            (v) => _update(_draft.copyWith(title: v)),
-          ),
+          _titleTile(l10n),
+          _group(l10n.styleGroupReference),
           _sectionTile(
             l10n.styleSectionReference,
             _draft.reference,
@@ -215,42 +279,21 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
             _draft.voided,
             (v) => _update(_draft.copyWith(voided: v)),
           ),
-          _sectionTile(
-            l10n.styleSectionSeparator,
-            const SectionStyle(align: ReceiptAlign.center),
-            (v) {},
-            extras: _separatorExtras(l10n),
-            hideTextControls: true,
-          ),
+          _group(l10n.styleGroupItems),
           _sectionTile(
             l10n.styleSectionItemsHeader,
             _draft.itemsHeader,
             (v) => _update(_draft.copyWith(itemsHeader: v)),
           ),
           _sectionTile(
-            l10n.styleSectionDivider,
-            const SectionStyle(),
-            (v) {},
-            extras: _dividerExtras(l10n),
-            hideTextControls: true,
-          ),
-          _sectionTile(
             l10n.styleSectionItemRows,
             _draft.itemRows,
             (v) => _update(_draft.copyWith(itemRows: v)),
           ),
-          _sectionTile(
-            l10n.styleSectionNumbers,
-            _draft.numbers,
-            (v) => _update(_draft.copyWith(numbers: v)),
-            extras: _numbersExtras(l10n),
-          ),
-          _sectionTile(
-            l10n.styleSectionTotal,
-            _draft.total,
-            (v) => _update(_draft.copyWith(total: v)),
-            extras: _totalExtras(l10n),
-          ),
+          _numbersTile(l10n),
+          _group(l10n.styleGroupTotals),
+          _totalTile(l10n),
+          _group(l10n.styleGroupFooter),
           _sectionTile(
             l10n.styleSectionParties,
             _draft.parties,
@@ -266,12 +309,9 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
             _draft.footer,
             (v) => _update(_draft.copyWith(footer: v)),
           ),
-          const SizedBox(height: 8),
-          Text(l10n.styleThermalNote,
-              style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 16),
           OutlinedButton.icon(
-            onPressed: () => _update(ReceiptStyle.halmashauriDefault()),
+            onPressed: () => _confirmReset(l10n),
             icon: const Icon(Icons.restart_alt),
             label: Text(l10n.styleResetDefault),
           ),
@@ -281,13 +321,22 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     );
   }
 
+  Widget _group(String title) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 20, 4, 4),
+        child: Text(
+          title.toUpperCase(),
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.8,
+              ),
+        ),
+      );
+
   Widget _sectionTile(
     String label,
     SectionStyle value,
-    ValueChanged<SectionStyle> onChanged, {
-    Widget? extras,
-    bool hideTextControls = false,
-  }) {
+    ValueChanged<SectionStyle> onChanged,
+  ) {
     final l10n = AppLocalizations.of(context)!;
     return Card(
       child: ExpansionTile(
@@ -295,23 +344,180 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!hideTextControls) ...[
-            _fontPicker(l10n, value, onChanged),
-            const SizedBox(height: 8),
-            _sizePicker(l10n, value, onChanged),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(l10n.styleBold),
-              value: value.bold,
-              onChanged: (v) => onChanged(value.copyWith(bold: v)),
-            ),
-            _alignPicker(l10n, value, onChanged),
-          ],
-          if (extras != null) extras,
+          _fontPicker(l10n, value, onChanged),
+          const SizedBox(height: 8),
+          _sizePicker(l10n, value, onChanged),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.styleBold),
+            value: value.bold,
+            onChanged: (v) => onChanged(value.copyWith(bold: v)),
+          ),
+          _alignPicker(l10n, value, onChanged),
         ],
       ),
     );
   }
+
+  Widget _titleTile(AppLocalizations l10n) {
+    return Card(
+      child: ExpansionTile(
+        title: Text(l10n.styleSectionTitle),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _titleCtrl,
+            decoration: InputDecoration(
+              labelText: l10n.styleTitleText,
+              hintText: l10n.styleTitleTextHint,
+            ),
+            onChanged: (v) {
+              final t = v.trim();
+              _update(t.isEmpty
+                  ? _draft.copyWith(clearTitleText: true)
+                  : _draft.copyWith(titleText: t));
+            },
+          ),
+          const SizedBox(height: 8),
+          _fontPicker(l10n, _draft.title,
+              (v) => _update(_draft.copyWith(title: v))),
+          const SizedBox(height: 8),
+          _sizePicker(l10n, _draft.title,
+              (v) => _update(_draft.copyWith(title: v))),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.styleBold),
+            value: _draft.title.bold,
+            onChanged: (v) =>
+                _update(_draft.copyWith(title: _draft.title.copyWith(bold: v))),
+          ),
+          _alignPicker(l10n, _draft.title,
+              (v) => _update(_draft.copyWith(title: v))),
+        ],
+      ),
+    );
+  }
+
+  Widget _numbersTile(AppLocalizations l10n) {
+    final s = _draft.numbers;
+    return Card(
+      child: ExpansionTile(
+        title: Text(l10n.styleSectionNumbers),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _fontPicker(l10n, s, (v) => _update(_draft.copyWith(numbers: v))),
+          const SizedBox(height: 8),
+          _sizePicker(l10n, s, (v) => _update(_draft.copyWith(numbers: v))),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.styleBold),
+            value: s.bold,
+            onChanged: (v) =>
+                _update(_draft.copyWith(numbers: s.copyWith(bold: v))),
+          ),
+          _alignPicker(l10n, s, (v) => _update(_draft.copyWith(numbers: v))),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.styleSlashedZero),
+            value: _draft.slashedZero,
+            onChanged: (v) => _update(_draft.copyWith(slashedZero: v)),
+          ),
+          Wrap(
+            spacing: 12,
+            children: [
+              Text('0', style: _previewStyle(s)),
+              Text('0',
+                  style: _previewStyle(s).copyWith(
+                    fontFeatures: const [FontFeature.slashedZero()],
+                  )),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _totalTile(AppLocalizations l10n) {
+    final t = _draft.total;
+    return Card(
+      child: ExpansionTile(
+        title: Text(l10n.styleSectionTotal),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _fontPicker(l10n, t, (v) => _update(_draft.copyWith(total: v))),
+          const SizedBox(height: 8),
+          _sizePicker(l10n, t, (v) => _update(_draft.copyWith(total: v))),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.styleBold),
+            value: t.bold,
+            onChanged: (v) =>
+                _update(_draft.copyWith(total: t.copyWith(bold: v))),
+          ),
+          _alignPicker(l10n, t, (v) => _update(_draft.copyWith(total: v))),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.styleAmountInWords),
+            value: _draft.amountInWords,
+            onChanged: (v) => _update(_draft.copyWith(amountInWords: v)),
+          ),
+          if (_draft.amountInWords) ...[
+            SegmentedButton<WordsLanguage>(
+              segments: [
+                ButtonSegment(
+                    value: WordsLanguage.english,
+                    label: Text(l10n.styleWordsEnglish)),
+                ButtonSegment(
+                    value: WordsLanguage.swahili,
+                    label: Text(l10n.styleWordsSwahili)),
+              ],
+              selected: {_draft.wordsLanguage},
+              onSelectionChanged: (s) =>
+                  _update(_draft.copyWith(wordsLanguage: s.first)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.styleWordsBrackets),
+              value: _draft.wordsInBrackets,
+              onChanged: (v) =>
+                  _update(_draft.copyWith(wordsInBrackets: v)),
+            ),
+            if (_isSale) ...[
+              TextField(
+                controller: _wordsCtrl,
+                decoration: InputDecoration(
+                  labelText: l10n.styleWordsCustom,
+                  hintText: _generatedWordsSample(),
+                ),
+                onChanged: (v) {
+                  final t = v.trim();
+                  _update(t.isEmpty
+                      ? _draft.copyWith(clearWordsOverride: true)
+                      : _draft.copyWith(wordsOverride: t));
+                },
+              ),
+            ] else
+              Text(l10n.styleWordsCustomBusinessNote,
+                  style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _generatedWordsSample() => amountInWordsFor(
+        200000 ~/ 100,
+        _draft.wordsLanguage,
+      );
+
+  TextStyle _previewStyle(SectionStyle s) => TextStyle(
+        fontFamily: s.font == ReceiptFont.sans ? 'Inter' : 'JetBrainsMono',
+        fontSize: 18,
+        fontWeight: s.bold ? FontWeight.w700 : FontWeight.w400,
+      );
 
   Widget _fontPicker(
     AppLocalizations l10n,
@@ -326,15 +532,22 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
         const SizedBox(height: 4),
         SegmentedButton<ReceiptFont>(
           segments: [
-            ButtonSegment(value: ReceiptFont.mono, label: Text(l10n.styleFontMono)),
-            ButtonSegment(value: ReceiptFont.sans, label: Text(l10n.styleFontSans)),
+            ButtonSegment(
+              value: ReceiptFont.mono,
+              label: Text(l10n.styleFontTypewriter),
+              icon: const Text('Aa 123',
+                  style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11)),
+            ),
+            ButtonSegment(
+              value: ReceiptFont.sans,
+              label: Text(l10n.styleFontPlain),
+              icon: const Text('Aa 123',
+                  style: TextStyle(fontFamily: 'Inter', fontSize: 11)),
+            ),
           ],
           selected: {value.font},
-          onSelectionChanged: (s) =>
-              onChanged(value.copyWith(font: s.first)),
+          onSelectionChanged: (s) => onChanged(value.copyWith(font: s.first)),
         ),
-        Text(l10n.styleFontNote,
-            style: Theme.of(context).textTheme.bodySmall),
       ],
     );
   }
@@ -344,6 +557,10 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     SectionStyle value,
     ValueChanged<SectionStyle> onChanged,
   ) {
+    final narrow = (ref.read(currentBusinessProvider)?.paperWidth ?? 80) <= 58;
+    final sizes = narrow
+        ? const [ReceiptSize.normal, ReceiptSize.doubleHeight]
+        : ReceiptSize.values;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -353,7 +570,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
         Wrap(
           spacing: 8,
           children: [
-            for (final size in ReceiptSize.values)
+            for (final size in sizes)
               ChoiceChip(
                 label: Text(switch (size) {
                   ReceiptSize.normal => l10n.styleSizeNormal,
@@ -362,8 +579,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
                   ReceiptSize.doubleBoth => l10n.styleSizeBoth,
                 }),
                 selected: value.size == size,
-                onSelected: (_) =>
-                    onChanged(value.copyWith(size: size)),
+                onSelected: (_) => onChanged(value.copyWith(size: size)),
               ),
           ],
         ),
@@ -383,163 +599,140 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
             style: Theme.of(context).textTheme.labelMedium),
         const SizedBox(height: 4),
         SegmentedButton<ReceiptAlign>(
-          segments: [
+          segments: const [
             ButtonSegment(
                 value: ReceiptAlign.left,
-                icon: const Icon(Icons.format_align_left)),
+                icon: Icon(Icons.format_align_left)),
             ButtonSegment(
                 value: ReceiptAlign.center,
-                icon: const Icon(Icons.format_align_center)),
+                icon: Icon(Icons.format_align_center)),
             ButtonSegment(
                 value: ReceiptAlign.right,
-                icon: const Icon(Icons.format_align_right)),
+                icon: Icon(Icons.format_align_right)),
           ],
           selected: {value.align},
-          onSelectionChanged: (s) =>
-              onChanged(value.copyWith(align: s.first)),
+          onSelectionChanged: (s) => onChanged(value.copyWith(align: s.first)),
         ),
       ],
     );
   }
 
-  Widget _separatorExtras(AppLocalizations l10n) {
+  Widget _separatorTile(AppLocalizations l10n, int paperCap) {
     final s = _draft.separator;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(l10n.styleSeparatorChar,
-            style: Theme.of(context).textTheme.labelMedium),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final c in SeparatorChar.values)
-              ChoiceChip(
-                label: Text(c.char),
-                selected: s.char == c,
-                onSelected: (_) =>
-                    _update(_draft.copyWith(separator: s.copyWith(char: c))),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _numberStepper(
-          l10n.styleSeparatorCount,
-          s.count,
-          (v) => _update(
-            _draft.copyWith(separator: s.copyWith(count: v)),
-          ),
-          min: 0,
-          max: 80,
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(l10n.styleBold),
-          value: s.bold,
-          onChanged: (v) => _update(
-            _draft.copyWith(separator: s.copyWith(bold: v)),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _dividerExtras(AppLocalizations l10n) {
-    final d = _draft.maelezoDivider;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(l10n.styleDivider,
-            style: Theme.of(context).textTheme.labelMedium),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final style in DividerStyle.values)
-              ChoiceChip(
-                label: Text(switch (style) {
-                  DividerStyle.none => l10n.styleDividerNone,
-                  DividerStyle.dotted => l10n.styleDividerDotted,
-                  DividerStyle.dashed => l10n.styleDividerDashed,
-                  DividerStyle.solid => l10n.styleDividerSolid,
-                }),
-                selected: d.style == style,
-                onSelected: (_) => _update(
-                  _draft.copyWith(
-                    maelezoDivider: d.copyWith(style: style),
+    return Card(
+      child: ExpansionTile(
+        title: Text(l10n.styleSectionSeparator),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(l10n.styleSeparatorChar,
+              style: Theme.of(context).textTheme.labelMedium),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final c in SeparatorChar.values)
+                ChoiceChip(
+                  label: Text(c.char),
+                  selected: s.char == c,
+                  onSelected: (_) => _update(
+                    _draft.copyWith(separator: s.copyWith(char: c)),
                   ),
                 ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _numberStepper(
-          l10n.styleSeparatorCount,
-          d.count,
-          (v) => _update(
-            _draft.copyWith(maelezoDivider: d.copyWith(count: v)),
+            ],
           ),
-          min: 0,
-          max: 80,
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(l10n.styleBold),
-          value: d.bold,
-          onChanged: (v) => _update(
-            _draft.copyWith(maelezoDivider: d.copyWith(bold: v)),
+          _countStepper(
+            l10n,
+            s.count,
+            (v) => _update(_draft.copyWith(separator: s.copyWith(count: v))),
+            max: paperCap,
           ),
-        ),
-      ],
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.styleBold),
+            value: s.bold,
+            onChanged: (v) =>
+                _update(_draft.copyWith(separator: s.copyWith(bold: v))),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _numbersExtras(AppLocalizations l10n) {
-    return Column(
-      children: [
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(l10n.styleSlashedZero),
-          subtitle: Text(l10n.styleSlashedZeroNote),
-          value: _draft.slashedZero,
-          onChanged: (v) =>
-              _update(_draft.copyWith(slashedZero: v)),
-        ),
-      ],
+  Widget _dividerTile(AppLocalizations l10n, int paperCap) {
+    final d = _draft.maelezoDivider;
+    return Card(
+      child: ExpansionTile(
+        title: Text(l10n.styleSectionDivider),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final style in DividerStyle.values)
+                ChoiceChip(
+                  label: Text(switch (style) {
+                    DividerStyle.none => l10n.styleDividerNone,
+                    DividerStyle.dotted => l10n.styleDividerDotted,
+                    DividerStyle.dashed => l10n.styleDividerDashed,
+                    DividerStyle.solid => l10n.styleDividerSolid,
+                  }),
+                  selected: d.style == style,
+                  onSelected: (_) => _update(
+                    _draft.copyWith(
+                      maelezoDivider: d.copyWith(style: style),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          _countStepper(
+            l10n,
+            d.count,
+            (v) => _update(
+              _draft.copyWith(maelezoDivider: d.copyWith(count: v)),
+            ),
+            max: paperCap,
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.styleBold),
+            value: d.bold,
+            onChanged: (v) => _update(
+              _draft.copyWith(maelezoDivider: d.copyWith(bold: v)),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _totalExtras(AppLocalizations l10n) {
-    return Column(
-      children: [
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(l10n.styleAmountInWords),
-          value: _draft.amountInWords,
-          onChanged: (v) =>
-              _update(_draft.copyWith(amountInWords: v)),
-        ),
-      ],
-    );
-  }
-
-  Widget _numberStepper(
-    String label,
+  Widget _countStepper(
+    AppLocalizations l10n,
     int value,
     ValueChanged<int> onChanged, {
-    required int min,
     required int max,
   }) {
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(child: Text(label)),
-        IconButton(
-          onPressed: value <= min ? null : () => onChanged(value - 1),
-          icon: const Icon(Icons.remove_circle_outline),
+        Row(
+          children: [
+            Expanded(child: Text(l10n.styleSeparatorCount)),
+            IconButton(
+              onPressed: value <= 0 ? null : () => onChanged(value - 1),
+              icon: const Icon(Icons.remove_circle_outline),
+            ),
+            Text('$value'),
+            IconButton(
+              onPressed: value >= max ? null : () => onChanged(value + 1),
+              icon: const Icon(Icons.add_circle_outline),
+            ),
+          ],
         ),
-        Text('$value'),
-        IconButton(
-          onPressed: value >= max ? null : () => onChanged(value + 1),
-          icon: const Icon(Icons.add_circle_outline),
-        ),
+        if (value >= max)
+          Text(l10n.styleCountCapped(max),
+              style: Theme.of(context).textTheme.bodySmall),
       ],
     );
   }

@@ -7,7 +7,7 @@ English + Kiswahili, TSh currency.
 The client's primary workflow is **Halmashauri payment receipts**
 (`STAKABADHI YA MALIPO`), with a regular retail sale flow available alongside it.
 
-**Status: v1.0.0** · `flutter analyze` 0 issues · `flutter test` 194/194 passing
+**Status: v1.0.1** · `flutter analyze` 0 issues · `flutter test` 206/206 passing
 
 ---
 
@@ -21,7 +21,8 @@ The client's primary workflow is **Halmashauri payment receipts**
   sale, so history never changes when settings change.
 - **Receipt style editor** — per-section font, size, bold and alignment, plus
   separator character/count, a dotted/dashed/solid rule under Maelezo, slashed
-  zero and amount in words. Live preview; edit the business default from
+  zero, amount in words (English or Kiswahili, brackets toggle, editable per
+  sale), and an editable title. Live preview; edit the business default from
   Settings, or one sale from the receipt screen. Defaults reproduce the
   original look exactly.
 - **Thermal printing** — Bluetooth Classic (SPP) via `pos_universal_printer`,

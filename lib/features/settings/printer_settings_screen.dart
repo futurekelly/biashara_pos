@@ -71,6 +71,22 @@ class PrinterSettingsScreen extends ConsumerWidget {
     );
   }
 
+  /// Prints digits and sample amounts in the printer's font A, then font B,
+  /// so the owner can see on paper whether this printer slashes zero.
+  Future<void> _fontTest(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l10n,
+  ) async {
+    final ok = await ref.read(printerProvider.notifier).fontTestPrint();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(ok ? l10n.fontTestSent : l10n.fontTestFailed),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
@@ -317,6 +333,14 @@ class PrinterSettingsScreen extends ConsumerWidget {
                         : null,
                     icon: const Icon(Icons.print),
                     label: Text(l10n.testPrint),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: connected && !scanning
+                        ? () => _fontTest(context, ref, l10n)
+                        : null,
+                    icon: const Icon(Icons.text_fields),
+                    label: Text(l10n.fontTestPrint),
                   ),
                   if (!connected) ...[
                     const SizedBox(height: 8),

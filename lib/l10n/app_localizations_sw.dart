@@ -921,6 +921,99 @@ class AppLocalizationsSw extends AppLocalizations {
       'Fonti na sifuri iliyokatwa hutumika kwenye PDF na hakiki hii. Uchapishaji wa joto hutumia fonti ya ndani ya kichapishi.';
 
   @override
+  String get styleGroupLayout => 'Mistari';
+
+  @override
+  String get styleGroupHeader => 'Kichwa';
+
+  @override
+  String get styleGroupReference => 'Kumbukumbu';
+
+  @override
+  String get styleGroupItems => 'Bidhaa';
+
+  @override
+  String get styleGroupTotals => 'Jumla';
+
+  @override
+  String get styleGroupFooter => 'Kumbukumbu ya mwisho';
+
+  @override
+  String get styleTitleText => 'Maandishi ya kichwa';
+
+  @override
+  String get styleTitleTextHint => 'STAKABADHI YA MALIPO';
+
+  @override
+  String get styleHeaderEnabled => 'Onyesha anwani, simu na TIN';
+
+  @override
+  String get styleWordsLanguage => 'Kiasi kwa maneno';
+
+  @override
+  String get styleWordsEnglish => 'Kiingereza';
+
+  @override
+  String get styleWordsSwahili => 'Kiswahili';
+
+  @override
+  String get styleWordsBrackets => 'Weka maneno kwenye mabano';
+
+  @override
+  String get styleWordsCustom => 'Maneno ya risiti hii';
+
+  @override
+  String get styleWordsCustomHint => 'Acha tupu ili kutengeneza kiotomatiki';
+
+  @override
+  String get styleWordsCustomBusinessNote =>
+      'Mabadiliko ya maneno ni ya risiti moja tu. Fungua risiti ili kubadilisha maneno yake.';
+
+  @override
+  String get styleFontTypewriter => 'Taipu';
+
+  @override
+  String get styleFontPlain => 'Kawaida';
+
+  @override
+  String get styleUseAsDefaultOff => 'Risiti hii pekee';
+
+  @override
+  String get styleUseAsDefaultOn => 'Risiti hii na zijazo';
+
+  @override
+  String get styleSaved => 'Muonekano wa risiti umehifadhiwa';
+
+  @override
+  String get styleUndo => 'Tendua';
+
+  @override
+  String get styleResetConfirmTitle => 'Rejesha muonekano wa risiti?';
+
+  @override
+  String get styleResetConfirmBody =>
+      'Hii itaondoa mabadiliko yako na kurejesha muonekano wa kawaida.';
+
+  @override
+  String styleCountCapped(int max) {
+    return 'Kiwango cha juu ni alama $max kwa upana huu wa karatasi.';
+  }
+
+  @override
+  String get styleSlashedZeroSample => '0 dhidi ya 0';
+
+  @override
+  String get fontTestPrint => 'Jaribio la fonti ya kichapishi';
+
+  @override
+  String get fontTestSent =>
+      'Jaribio la fonti limetumwa. Angalia karatasi kwa sifuri zilizokatwa.';
+
+  @override
+  String get fontTestFailed =>
+      'Jaribio la fonti limeshindwa. Angalia muunganisho wa kichapishi.';
+
+  @override
   String get onboardingNext => 'Endelea';
 
   @override

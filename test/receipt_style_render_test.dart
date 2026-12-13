@@ -98,12 +98,28 @@ List<String> _thermalLines(Receipt receipt, {int width = 80}) {
   return lines;
 }
 
+/// Finds [needle] inside [haystack], optionally between [start] and [end].
+int _indexOf(List<int> haystack, List<int> needle, {int start = 0, int? end}) {
+  final limit = (end ?? haystack.length) - needle.length;
+  for (var i = start; i <= limit; i++) {
+    var match = true;
+    for (var j = 0; j < needle.length; j++) {
+      if (haystack[i + j] != needle[j]) {
+        match = false;
+        break;
+      }
+    }
+    if (match) return i;
+  }
+  return -1;
+}
+
 void main() {
   group('thermal', () {
-    test('default style keeps the shipped separator width', () {
+    test('default style uses the 38-character separator', () {
       final lines = _thermalLines(_receipt());
-      // 48 characters on 80mm paper.
-      expect(lines.any((l) => l == '*' * 48), isTrue);
+      expect(lines.any((l) => l == '*' * 38), isTrue);
+      expect(lines.any((l) => l == '*' * 48), isFalse);
       expect(lines.first, 'HALMASHAURI YA JUMA');
       expect(lines, contains('STAKABADHI YA MALIPO'));
       expect(
@@ -112,19 +128,22 @@ void main() {
       );
     });
 
-    test('58mm uses 32-character separators', () {
+    test('58mm caps the star rule at 32 and never wraps', () {
       final lines = _thermalLines(_receipt(), width: 58);
       expect(lines.any((l) => l == '*' * 32), isTrue);
-      expect(lines.any((l) => l == '*' * 48), isFalse);
+      expect(lines.any((l) => l == '*' * 38), isFalse);
+      // Every separator line fits 32 columns; other lines (the QR payload)
+      // are not subject to the 32-character rule.
+      final separators = lines.where((l) => l.startsWith('*'));
+      expect(separators.every((l) => l.length <= 32), isTrue);
     });
 
     test('a custom star count and character are honoured', () {
       final style = ReceiptStyle.halmashauriDefault().copyWith(
-        separator: const SeparatorStyle(count: 38),
+        separator: const SeparatorStyle(count: 41),
       );
       final lines = _thermalLines(_receipt(style: style));
-      expect(lines.any((l) => l == '*' * 38), isTrue);
-      expect(lines.any((l) => l == '*' * 48), isFalse);
+      expect(lines.any((l) => l == '*' * 41), isTrue);
 
       final dashes = ReceiptStyle.halmashauriDefault().copyWith(
         separator: const SeparatorStyle(
@@ -197,20 +216,16 @@ void main() {
       );
     });
 
-    test('default style emits no GS ! size bytes', () {
+    test('default style emits no GS ! size CHANGES', () {
       final bytes =
           buildEscPosReceipt(_receipt(), paperWidthMm: 80).build();
-      // GS ! = 0x1D 0x21. A default receipt must not carry it, so its
-      // byte stream is identical to the pre-style build.
+      // A reset (0x00) before the QR is intentional belt-and-braces; what
+      // must never appear in a default receipt is a size CHANGE.
       for (var i = 0; i < bytes.length - 2; i++) {
-        final isGsBang = bytes[i] == 0x1D &&
-            bytes[i + 1] == 0x21 &&
-            (bytes[i + 2] == 0x00 ||
-                bytes[i + 2] == 0x01 ||
-                bytes[i + 2] == 0x10 ||
-                bytes[i + 2] == 0x11);
-        expect(isGsBang, isFalse,
-            reason: 'unexpected GS ! at byte $i');
+        if (bytes[i] == 0x1D && bytes[i + 1] == 0x21) {
+          expect(bytes[i + 2], 0x00,
+              reason: 'unexpected size change at byte $i');
+        }
       }
     });
 
@@ -263,6 +278,106 @@ void main() {
       final lines = _thermalLines(_receipt(style: style, status: 'voided'));
       expect(lines, contains('VOIDED'));
     });
+    test('an edited title prints and the shipped title does not', () {
+      final style = ReceiptStyle.halmashauriDefault()
+          .copyWith(titleText: 'RISITI YA HALMASHAURI');
+      final lines = _thermalLines(_receipt(style: style));
+      expect(lines, contains('RISITI YA HALMASHAURI'));
+      expect(lines, isNot(contains('STAKABADHI YA MALIPO')));
+    });
+
+    test('Kiswahili words and the brackets toggle', () {
+      final sw = ReceiptStyle.halmashauriDefault().copyWith(
+        amountInWords: true,
+        wordsLanguage: WordsLanguage.swahili,
+      );
+      final swLines = _thermalLines(_receipt(style: sw));
+      expect(
+        swLines.any((l) => l.contains('JUMLA:2,000 (ELFU MBILI)')),
+        isTrue,
+      );
+
+      final noBrackets = ReceiptStyle.halmashauriDefault().copyWith(
+        amountInWords: true,
+        wordsInBrackets: false,
+      );
+      final nbLines = _thermalLines(_receipt(style: noBrackets));
+      expect(nbLines.any((l) => l.contains('JUMLA:2,000 TWO THOUSAND')),
+          isTrue);
+      expect(nbLines.any((l) => l.contains('(TWO THOUSAND)')), isFalse);
+    });
+
+    test('a hand-edited wording prints instead of the generated words', () {
+      final style = ReceiptStyle.halmashauriDefault().copyWith(
+        amountInWords: true,
+        wordsOverride: 'MABILIONI MENGI',
+      );
+      final lines = _thermalLines(_receipt(style: style));
+      expect(lines.any((l) => l.contains('MABILIONI MENGI')), isTrue);
+      expect(lines.any((l) => l.contains('TWO THOUSAND')), isFalse);
+    });
+
+    test('GS ! bytes are unwrapped, size the title, and reset', () {
+      final style = ReceiptStyle.halmashauriDefault().copyWith(
+        title: const SectionStyle(
+          size: ReceiptSize.doubleHeight,
+          bold: true,
+          align: ReceiptAlign.center,
+        ),
+      );
+      final bytes =
+          buildEscPosReceipt(_receipt(style: style), paperWidthMm: 80).build();
+      final title = 'STAKABADHI YA MALIPO'.codeUnits;
+      final at = _indexOf(bytes, title);
+      expect(at, greaterThan(3));
+      // The size-on command is emitted before the title's own alignment and
+      // bold commands, and the reset follows it.
+      final on = _indexOf(bytes, [0x1D, 0x21, 0x01]);
+      expect(on, greaterThanOrEqualTo(0));
+      expect(on, lessThan(at));
+      final reset = _indexOf(bytes, [0x1D, 0x21, 0x00], start: at);
+      expect(reset, greaterThan(at));
+    });
+
+    test('a GS ! reset always precedes the QR command', () {
+      final bytes =
+          buildEscPosReceipt(_receipt(), paperWidthMm: 80).build();
+      final qr = _indexOf(bytes, [0x1D, 0x28, 0x6B]);
+      expect(qr, greaterThan(3));
+      expect(
+        _indexOf(bytes, [0x1D, 0x21, 0x00], start: 0, end: qr),
+        greaterThan(0),
+      );
+    });
+
+    test('58mm degrades double-width to double-height', () {
+      final style = ReceiptStyle.halmashauriDefault().copyWith(
+        title: const SectionStyle(size: ReceiptSize.doubleWidth),
+      );
+      final bytes =
+          buildEscPosReceipt(_receipt(style: style), paperWidthMm: 58).build();
+      final seq = <int>[];
+      for (var i = 0; i < bytes.length - 2; i++) {
+        if (bytes[i] == 0x1D && bytes[i + 1] == 0x21) seq.add(bytes[i + 2]);
+      }
+      expect(seq, contains(0x01)); // double height on
+      expect(seq, isNot(contains(0x10))); // never double width
+    });
+
+    test('the printer font test prints font A, font B, and resets', () {
+      final bytes = buildEscPosFontTest().build();
+      expect(_indexOf(bytes, [0x1B, 0x4D, 0x01]), greaterThan(0)); // font B
+      expect(_indexOf(bytes, [0x1B, 0x4D, 0x00]),
+          greaterThan(_indexOf(bytes, [0x1B, 0x4D, 0x01])));
+      final text = String.fromCharCodes(bytes.where((b) => b >= 32 && b < 127));
+      expect(text, contains('0123456789'));
+      expect(text, contains('2,000'));
+      expect(text, contains('50,000'));
+      expect(text, contains('668,000'));
+      expect(text, contains('FONT TEST A'));
+      expect(text, contains('FONT TEST B'));
+    });
+
   });
 
   group('PDF', () {

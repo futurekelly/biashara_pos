@@ -147,7 +147,18 @@ EscPosBuilder _buildHalmashauriEscPosReceipt(
         ReceiptAlign.right => PosAlign.right,
       };
 
-  int gsCode(ReceiptSize s) => switch (s) {
+  // Double-width halves the printable columns, so it is only allowed at
+  // 80 mm; on 58 mm it is degraded to double-height instead of wrapping a
+  // 33-character Kumb. Na. over four lines.
+  ReceiptSize effectiveSize(ReceiptSize s) {
+    if (paperWidthMm <= 58 &&
+        (s == ReceiptSize.doubleWidth || s == ReceiptSize.doubleBoth)) {
+      return ReceiptSize.doubleHeight;
+    }
+    return s;
+  }
+
+  int gsCode(ReceiptSize s) => switch (effectiveSize(s)) {
         ReceiptSize.normal => 0x00,
         ReceiptSize.doubleHeight => 0x01,
         ReceiptSize.doubleWidth => 0x10,
@@ -155,24 +166,28 @@ EscPosBuilder _buildHalmashauriEscPosReceipt(
       };
 
   // The hosted builder models no character size. `raster()` appends raw
-  // bytes verbatim, so it is the seam for ESC/POS commands the builder
-  // does not expose (GS ! 1D 21 nn here). Emitted ONLY for a non-normal
-  // section, so a default-style receipt is byte-identical to before.
+  // bytes verbatim (it does NOT wrap them in a GS v 0 raster header), so it
+  // is the seam for GS ! 1D 21 nn here. Emitted ONLY for a non-normal
+  // section, and always reset afterwards so a size can never leak into the
+  // next section, the QR, the footer or the next receipt.
   void emit(String text, SectionStyle s, {int? atWidth}) {
-    if (s.size != ReceiptSize.normal) {
-      b.raster([0x1D, 0x21, gsCode(s.size)]);
+    final size = effectiveSize(s.size);
+    if (size != ReceiptSize.normal) {
+      b.raster([0x1D, 0x21, gsCode(size)]);
     }
     b.text(_ascii(text), align: alignOf(s.align), bold: s.bold);
-    if (s.size != ReceiptSize.normal) {
+    if (size != ReceiptSize.normal) {
       b.raster([0x1D, 0x21, 0x00]);
     }
   }
 
   /// Characters that fit one line for a section (double-width halves it).
-  int lineWidthFor(ReceiptSize s) =>
-      (s == ReceiptSize.doubleWidth || s == ReceiptSize.doubleBoth)
-          ? (width ~/ 2)
-          : width;
+  int lineWidthFor(ReceiptSize s) {
+    final size = effectiveSize(s);
+    return (size == ReceiptSize.doubleWidth || size == ReceiptSize.doubleBoth)
+        ? (width ~/ 2)
+        : width;
+  }
 
   /// A label + value pair: one line when it fits, otherwise the label on
   /// its own line and the value wrapped below it.
@@ -235,6 +250,20 @@ EscPosBuilder _buildHalmashauriEscPosReceipt(
     };
   }
 
+  // Optional company block, OFF by default. Only fields that actually
+  // exist are printed — never a fabricated address or TIN.
+  if (style.headerEnabled) {
+    if ((receipt.businessAddress ?? '').trim().isNotEmpty) {
+      emit(receipt.businessAddress!.trim(), style.header);
+    }
+    if ((receipt.businessPhone ?? '').trim().isNotEmpty) {
+      emit(receipt.businessPhone!.trim(), style.header);
+    }
+    if ((receipt.tin ?? '').trim().isNotEmpty) {
+      emit('TIN: ${receipt.tin!.trim()}', style.header);
+    }
+  }
+
   // Header — business name, rule, title. Each honours its own section.
   // The name is WRAPPED: a long business name used to be emitted as one
   // line and cut off at the printer's real line width (visible on the
@@ -246,7 +275,7 @@ EscPosBuilder _buildHalmashauriEscPosReceipt(
     emit(chunk, style.businessName);
   }
   printSeparator();
-  emit('STAKABADHI YA MALIPO', style.title);
+  emit(style.resolvedTitle, style.title);
 
   // Reference block. Centred (tra2 style) puts the label on its own line
   // and centres the wrapped value beneath it; left keeps the shipped
@@ -306,10 +335,19 @@ EscPosBuilder _buildHalmashauriEscPosReceipt(
   // JUMLA — optionally with the amount in words, as on the sample.
   final totalText = receipt.total.formatPlain();
   if (style.amountInWords) {
-    final words = amountInWords(receipt.total.roundToTsh().minor ~/ 100);
+    final generated = amountInWordsFor(
+      receipt.total.roundToTsh().minor ~/ 100,
+      style.wordsLanguage,
+    );
+    final words = (style.wordsOverride ?? '').trim().isEmpty
+        ? generated
+        : style.wordsOverride!.trim();
     final s = style.total;
     final w = lineWidthFor(s.size);
-    for (final chunk in _wrap('JUMLA:$totalText ($words)', w)) {
+    final body = style.wordsInBrackets
+        ? 'JUMLA:$totalText ($words)'
+        : 'JUMLA:$totalText $words';
+    for (final chunk in _wrap(body, w)) {
       emit(chunk, s);
     }
   } else {
@@ -331,6 +369,10 @@ EscPosBuilder _buildHalmashauriEscPosReceipt(
   // Genuine QR code of the receipt reference payload (model 2, ECC M,
   // module 4 dots — fixed by the builder). No verification claim is
   // printed near it: it is a local receipt reference.
+  // QR is never scaled: GS ! persists until reset, so force normal first.
+  // This is belt-and-braces (every sized section already resets), and it
+  // guarantees a previous receipt's size can never leak into this one.
+  b.raster([0x1D, 0x21, 0x00]);
   b.setAlign(alignOf(style.qr.align));
   b.qrCode(receipt.qrPayload);
 
@@ -349,6 +391,36 @@ EscPosBuilder buildEscPosTestPrint() {
   b.text('If you can read this,', align: PosAlign.center);
   b.text('the printer is connected.', align: PosAlign.center);
   b.feed(2);
+  b.cut();
+  return b;
+}
+
+/// Printer-font diagnostic: digits and sample amounts in the printer's
+/// built-in font A, then in font B (ESC M 1) when the model provides one.
+///
+/// The point is to see ON PAPER whether this printer draws a slashed zero
+/// in its own font. The app cannot load a font into the printer, so this is
+/// the only honest way to answer that for the client's hardware.
+/// Every line is ASCII and fixed-width so a mismatch is obvious.
+EscPosBuilder buildEscPosFontTest() {
+  final b = EscPosBuilder()..init();
+  void section(String label) {
+    b.text('BIASHARA POS', align: PosAlign.center, bold: true);
+    b.text(label, align: PosAlign.center, bold: true);
+    b.text('--------------------------------', align: PosAlign.center);
+    b.text('0123456789');
+    b.text('2,000    50,000    668,000');
+    b.text('TOTAL 50,000');
+    b.text('--------------------------------', align: PosAlign.center);
+  }
+
+  section('FONT TEST A');
+  // ESC M 1 selects the alternate built-in font on ESC/POS printers that
+  // have one. Emitted through the raw-byte seam, same as GS !.
+  b.raster([0x1B, 0x4D, 0x01]);
+  section('FONT TEST B');
+  b.raster([0x1B, 0x4D, 0x00]);
+  b.feed(3);
   b.cut();
   return b;
 }

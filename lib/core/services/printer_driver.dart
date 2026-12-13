@@ -45,6 +45,12 @@ abstract class PrinterDriver {
   /// Discovers nearby printers. The default is "none found" (the fiscal
   /// stub keeps it); [NormalPrinter] overrides it with a real scan.
   Future<List<PrinterDevice>> discoverPrinters() async => const [];
+
+  /// Prints the font diagnostic (digits + sample amounts, font A then B).
+  /// Default: unsupported, so a stub driver fails honestly.
+  Future<void> fontTestPrint() async {
+    throw UnimplementedError('Font test not supported by this driver');
+  }
 }
 
 /// Normal (non-fiscal) printer: Bluetooth thermal via `pos_universal_printer`
@@ -127,6 +133,14 @@ class NormalPrinter implements PrinterDriver {
   }
 
   @override
+  Future<void> fontTestPrint() async {
+    if (!await isConnected) {
+      throw StateError('Printer not connected');
+    }
+    await _adapter.printEscPos(buildEscPosFontTest());
+  }
+
+  @override
   Future<void> disconnect() async {
     await _adapter.disconnect();
     _connectedDevice = null;
@@ -158,6 +172,11 @@ class FiscalPrinter implements PrinterDriver {
 
   @override
   Future<void> testPrint() {
+    throw UnimplementedError('Phase 2 — TRA integration required');
+  }
+
+  @override
+  Future<void> fontTestPrint() {
     throw UnimplementedError('Phase 2 — TRA integration required');
   }
 

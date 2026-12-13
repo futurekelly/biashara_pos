@@ -23,15 +23,22 @@ void main() {
       expect(style.date, const SectionStyle());
       expect(style.parties, const SectionStyle());
 
-      // Separator fills the paper width with '*'.
-      expect(style.separator.count, 0);
+      // Separator defaults to 38 characters (capped at paper width at
+      // render time), with '*'.
+      expect(style.separator.count, 38);
       expect(style.separator.char, SeparatorChar.star);
       expect(style.separator.bold, isFalse);
 
       // No divider today, no slashed zero, no words.
       expect(style.maelezoDivider.style, DividerStyle.none);
+      expect(style.maelezoDivider.count, 38);
       expect(style.slashedZero, isFalse);
       expect(style.amountInWords, isFalse);
+      expect(style.wordsLanguage, WordsLanguage.english);
+      expect(style.wordsInBrackets, isTrue);
+      expect(style.titleText, isNull);
+      expect(style.resolvedTitle, 'STAKABADHI YA MALIPO');
+      expect(style.headerEnabled, isFalse);
 
       // JUMLA bold, footer centred bold, QR centred.
       expect(style.total.bold, isTrue);
@@ -87,6 +94,41 @@ void main() {
       expect(decoded.businessName.font, ReceiptFont.sans);
     });
 
+    test('round-trips the title, header and words fields', () {
+      final custom = const ReceiptStyle().copyWith(
+        titleText: 'RISITI YA HALMASHAURI',
+        headerEnabled: true,
+        header: const SectionStyle(align: ReceiptAlign.center),
+        wordsLanguage: WordsLanguage.swahili,
+        wordsInBrackets: false,
+        wordsOverride: 'ELFU HAMSINI',
+        amountInWords: true,
+      );
+      final decoded = ReceiptStyle.decode(custom.encode());
+      expect(decoded.titleText, 'RISITI YA HALMASHAURI');
+      expect(decoded.resolvedTitle, 'RISITI YA HALMASHAURI');
+      expect(decoded.headerEnabled, isTrue);
+      expect(decoded.header.align, ReceiptAlign.center);
+      expect(decoded.wordsLanguage, WordsLanguage.swahili);
+      expect(decoded.wordsInBrackets, isFalse);
+      expect(decoded.wordsOverride, 'ELFU HAMSINI');
+    });
+
+    test('a blank title falls back to the shipped title', () {
+      final decoded = ReceiptStyle.decode(
+        const ReceiptStyle().copyWith(titleText: '   ').encode(),
+      );
+      expect(decoded.resolvedTitle, 'STAKABADHI YA MALIPO');
+    });
+
+    test('clearing the words override restores generation', () {
+      final withOverride = const ReceiptStyle()
+          .copyWith(wordsOverride: 'CUSTOM WORDS', amountInWords: true);
+      final cleared = withOverride.copyWith(clearWordsOverride: true);
+      expect(cleared.wordsOverride, isNull);
+      expect(cleared.encode(), isNot(contains('CUSTOM WORDS')));
+    });
+
     test('unknown keys, bad types and unknown enums fall back safely', () {
       final decoded = ReceiptStyle.fromJson({
         'version': 'not-an-int',
@@ -106,7 +148,7 @@ void main() {
       expect(decoded.businessName.align, ReceiptAlign.center);
       expect(decoded.title, base.title); // bad map -> default section
       expect(decoded.separator.char, SeparatorChar.star);
-      expect(decoded.separator.count, 0);
+      expect(decoded.separator.count, 38);
       expect(decoded.maelezoDivider.style, DividerStyle.none);
       expect(decoded.qr, base.qr); // bad font keeps the centre alignment
       expect(decoded.version, ReceiptStyle.currentVersion);
@@ -131,13 +173,26 @@ void main() {
   });
 
   group('amount in words', () {
-    test('matches the sample receipt phrasing', () {
+    test('English matches the sample receipt phrasing', () {
       expect(amountInWords(668000), 'SIX HUNDRED SIXTY-EIGHT THOUSAND');
       expect(amountInWords(2000), 'TWO THOUSAND');
-      expect(
-        amountInWords(1700),
-        'ONE THOUSAND SEVEN HUNDRED',
-      );
+      expect(amountInWords(1700), 'ONE THOUSAND SEVEN HUNDRED');
+    });
+
+    test('Kiswahili follows the council sample', () {
+      expect(amountInWordsSwahili(0), 'SIFURI');
+      expect(amountInWordsSwahili(1), 'MOJA');
+      expect(amountInWordsSwahili(50000), 'ELFU HAMSINI');
+      expect(amountInWordsSwahili(668000),
+          'LAKI SITA NA ELFU SITINI NA NANE');
+      expect(amountInWordsSwahili(1000000), 'MILIONI MOJA');
+      expect(amountInWordsSwahili(2000), 'ELFU MBILI');
+      expect(amountInWordsSwahili(1700), 'ELFU MOJA NA MIA SABA');
+    });
+
+    test('language selector picks the right generator', () {
+      expect(amountInWordsFor(50000, WordsLanguage.english), 'FIFTY THOUSAND');
+      expect(amountInWordsFor(50000, WordsLanguage.swahili), 'ELFU HAMSINI');
     });
 
     test('covers the awkward ranges', () {

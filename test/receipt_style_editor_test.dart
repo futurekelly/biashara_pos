@@ -119,7 +119,10 @@ void main() {
     await _save(tester);
 
     final saved = await db.getBusiness();
-    expect(ReceiptStyle.decode(saved!.receiptStyleJson).separator.count, 1);
+    expect(
+      ReceiptStyle.decode(saved!.receiptStyleJson).separator.count,
+      ReceiptStyle.halmashauriDefault().separator.count + 1,
+    );
     await closeTestDb(tester, db);
   });
 
@@ -131,7 +134,10 @@ void main() {
     await tester.pumpAndSettle();
 
     final business = await db.getBusiness();
-    expect(ReceiptStyle.decode(business!.receiptStyleJson).separator.count, 0);
+    expect(
+      ReceiptStyle.decode(business!.receiptStyleJson).separator.count,
+      ReceiptStyle.halmashauriDefault().separator.count,
+    );
     await closeTestDb(tester, db);
   });
 
@@ -147,11 +153,17 @@ void main() {
 
     final sale = await SaleRepository(db).getById(saleId);
     expect(sale!.receiptStyleJson, isNotNull);
-    expect(ReceiptStyle.decode(sale.receiptStyleJson).separator.count, 1);
+    expect(
+      ReceiptStyle.decode(sale.receiptStyleJson).separator.count,
+      ReceiptStyle.halmashauriDefault().separator.count + 1,
+    );
 
     final business = await db.getBusiness();
-    expect(ReceiptStyle.decode(business!.receiptStyleJson).separator.count, 0,
-        reason: 'the business default stays untouched');
+    expect(
+      ReceiptStyle.decode(business!.receiptStyleJson).separator.count,
+      ReceiptStyle.halmashauriDefault().separator.count,
+      reason: 'the business default stays untouched',
+    );
 
     await closeTestDb(tester, db);
   });
@@ -162,17 +174,23 @@ void main() {
     final saleId = await _recordSale(db);
     await _openEditor(tester, db, saleId: saleId);
 
-    await _scrollTo(tester, find.text('Use as default for future receipts'));
-    await tester.tap(find.text('Use as default for future receipts'));
+    await _scrollTo(tester, find.text('This and future receipts'));
+    await tester.tap(find.text('This and future receipts'));
     await tester.pumpAndSettle();
     await _bumpSeparator(tester);
     await _save(tester);
 
     final sale = await SaleRepository(db).getById(saleId);
-    expect(ReceiptStyle.decode(sale!.receiptStyleJson).separator.count, 1);
+    expect(
+      ReceiptStyle.decode(sale!.receiptStyleJson).separator.count,
+      ReceiptStyle.halmashauriDefault().separator.count + 1,
+    );
     final business = await db.getBusiness();
-    expect(ReceiptStyle.decode(business!.receiptStyleJson).separator.count, 1,
-        reason: 'use-as-default writes the business style too');
+    expect(
+      ReceiptStyle.decode(business!.receiptStyleJson).separator.count,
+      ReceiptStyle.halmashauriDefault().separator.count + 1,
+      reason: 'use-as-default writes the business style too',
+    );
 
     await closeTestDb(tester, db);
   });
@@ -183,6 +201,9 @@ void main() {
     await _bumpSeparator(tester);
     await _scrollTo(tester, find.text('Reset to default'));
     await tester.tap(find.text('Reset to default'));
+    await tester.pumpAndSettle();
+    // Reset now asks for confirmation before wiping customizations.
+    await tester.tap(find.text('Confirm'));
     await tester.pumpAndSettle();
     await _save(tester);
 

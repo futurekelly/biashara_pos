@@ -224,6 +224,19 @@ class PrinterNotifier extends Notifier<PrinterState> {
       return false;
     }
   }
+
+  /// Prints the printer-font diagnostic (digits + sample amounts in font A
+  /// then font B). Returns false when there is no printer.
+  Future<bool> fontTestPrint() async {
+    _syncPaperWidth();
+    try {
+      await _driver.fontTestPrint();
+      return true;
+    } catch (_) {
+      state = state.copyWith(errorCode: 'printFailedDetail');
+      return false;
+    }
+  }
 }
 
 final printerProvider =

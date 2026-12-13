@@ -2,19 +2,19 @@ import 'dart:convert';
 
 /// Per-section appearance of a receipt.
 ///
-/// This is STYLE, never data: it changes how a section looks, not what it
-/// says. Kumb. Na., Na., Tarehe, totals and the QR payload are produced
+/// STYLE, never data: it changes how a section looks, not what it says.
+/// Kumb. Na., Na., Tarehe, totals and the QR payload are produced
 /// elsewhere and are never derived from a style.
-///
-/// Every field is explicit with a default, so a missing or unknown JSON key
-/// falls back to the current (v1) look instead of throwing. That keeps old
-/// backups and hand-edited files safe.
 enum ReceiptFont { mono, sans }
 
 enum ReceiptAlign { left, center, right }
 
 /// Thermal character-size steps, mapped to ESC/POS `GS !` on the printer.
 enum ReceiptSize { normal, doubleHeight, doubleWidth, doubleBoth }
+
+/// Language for the amount-in-words line. Both produce UPPERCASE words with
+/// no currency name; the *label* ("JUMLA") is printed separately.
+enum WordsLanguage { english, swahili }
 
 enum SeparatorChar {
   star('*'),
@@ -70,32 +70,18 @@ class SectionStyle {
         'align': align.name,
       };
 
-  /// Parses one section. A missing or invalid field falls back to
-  /// [fallback] — the SHIPPED default for that section, not a generic
-  /// neutral. That keeps a partially-written style (or a corrupted field)
-  /// looking like the default receipt instead of silently losing, say, the
-  /// QR's centre alignment.
+  /// Missing or invalid fields keep [fallback] — the SHIPPED default for
+  /// that section — so a corrupt style prints like the real receipt.
   factory SectionStyle.fromJson(
     Map<String, Object?> json, {
     SectionStyle fallback = const SectionStyle(),
   }) =>
       SectionStyle(
-        font: _enumByName(
-          ReceiptFont.values,
-          json['font'],
-          fallback.font,
-        ),
-        size: _enumByName(
-          ReceiptSize.values,
-          json['size'],
-          fallback.size,
-        ),
+        font: _enumByName(ReceiptFont.values, json['font'], fallback.font),
+        size: _enumByName(ReceiptSize.values, json['size'], fallback.size),
         bold: json['bold'] is bool ? json['bold']! as bool : fallback.bold,
-        align: _enumByName(
-          ReceiptAlign.values,
-          json['align'],
-          fallback.align,
-        ),
+        align:
+            _enumByName(ReceiptAlign.values, json['align'], fallback.align),
       );
 
   @override
@@ -115,15 +101,15 @@ class SeparatorStyle {
   final bool bold;
   final SeparatorChar char;
 
-  /// Number of characters. `0` means "fill the paper width".
+  /// Characters. `0` means "fill the paper width"; a larger value is capped
+  /// at the paper width at render time so the rule never wraps.
   final int count;
-
   final ReceiptAlign align;
 
   const SeparatorStyle({
     this.bold = false,
     this.char = SeparatorChar.star,
-    this.count = 0,
+    this.count = 38,
     this.align = ReceiptAlign.center,
   });
 
@@ -150,7 +136,7 @@ class SeparatorStyle {
   factory SeparatorStyle.fromJson(Map<String, Object?> json) => SeparatorStyle(
         bold: json['bold'] is bool ? json['bold']! as bool : false,
         char: SeparatorChar.parse(json['char']),
-        count: json['count'] is int ? json['count']! as int : 0,
+        count: json['count'] is int ? json['count']! as int : 38,
         align: _enumByName(
           ReceiptAlign.values,
           json['align'],
@@ -170,19 +156,17 @@ class SeparatorStyle {
   int get hashCode => Object.hash(bold, char, count, align);
 }
 
-/// The rule that sits under the Maelezo header.
+/// The rule under the Maelezo header.
 class DividerStyleConfig {
   final DividerStyle style;
   final SeparatorChar char;
-
-  /// `0` means "fill the paper width".
   final int count;
   final bool bold;
 
   const DividerStyleConfig({
     this.style = DividerStyle.none,
     this.char = SeparatorChar.dash,
-    this.count = 0,
+    this.count = 38,
     this.bold = false,
   });
 
@@ -208,9 +192,10 @@ class DividerStyleConfig {
 
   factory DividerStyleConfig.fromJson(Map<String, Object?> json) =>
       DividerStyleConfig(
-        style: _enumByName(DividerStyle.values, json['style'], DividerStyle.none),
+        style:
+            _enumByName(DividerStyle.values, json['style'], DividerStyle.none),
         char: SeparatorChar.parse(json['char']),
-        count: json['count'] is int ? json['count']! as int : 0,
+        count: json['count'] is int ? json['count']! as int : 38,
         bold: json['bold'] is bool ? json['bold']! as bool : false,
       );
 
@@ -227,15 +212,15 @@ class DividerStyleConfig {
 }
 
 /// The full Halmashauri receipt style.
-///
-/// `version` is stored from day one so a future change can migrate a saved
-/// style instead of guessing.
 class ReceiptStyle {
-  static const int currentVersion = 1;
+  static const int currentVersion = 2;
 
   final int version;
 
   final SectionStyle businessName;
+
+  /// The title text. `null` prints the shipped `STAKABADHI YA MALIPO`.
+  final String? titleText;
   final SectionStyle title;
   final SectionStyle reference;
   final SectionStyle date;
@@ -250,15 +235,33 @@ class ReceiptStyle {
   final SectionStyle qr;
   final SectionStyle footer;
 
+  /// Optional company block (address / phone / TIN). OFF by default so the
+  /// client sees no change until they enable it.
+  final bool headerEnabled;
+  final SectionStyle header;
+
   /// `numbers`: draw a slash through zero glyphs (PDF and on-screen only).
   final bool slashedZero;
 
   /// `total`: append the amount in words after the JUMLA figure.
   final bool amountInWords;
 
+  /// Language for the generated words.
+  final WordsLanguage wordsLanguage;
+
+  /// ON prints `50,000 (FIFTY THOUSAND)`; OFF prints `50,000 FIFTY THOUSAND`.
+  final bool wordsInBrackets;
+
+  /// A hand-edited wording for THIS receipt (frozen on the sale). When set
+  /// it replaces the generated words verbatim. Business defaults leave it
+  /// null, so future amounts keep generating correctly.
+  final String? wordsOverride;
+
   const ReceiptStyle({
     this.version = currentVersion,
-    this.businessName = const SectionStyle(bold: true, align: ReceiptAlign.center),
+    this.businessName =
+        const SectionStyle(bold: true, align: ReceiptAlign.center),
+    this.titleText,
     this.title = const SectionStyle(bold: true, align: ReceiptAlign.center),
     this.reference = const SectionStyle(),
     this.date = const SectionStyle(),
@@ -272,18 +275,30 @@ class ReceiptStyle {
     this.parties = const SectionStyle(),
     this.qr = const SectionStyle(align: ReceiptAlign.center),
     this.footer = const SectionStyle(bold: true, align: ReceiptAlign.center),
+    this.headerEnabled = false,
+    this.header = const SectionStyle(),
     this.slashedZero = false,
     this.amountInWords = false,
+    this.wordsLanguage = WordsLanguage.english,
+    this.wordsInBrackets = true,
+    this.wordsOverride,
   });
 
-  /// The look the app has shipped since v1 — the default for every existing
-  /// business, and what a Reset restores. Changing these defaults changes
-  /// what every un-customised business prints, so treat them as frozen.
+  /// The look the app ships with. Changing these defaults changes what an
+  /// un-customised business prints, so treat them as frozen.
   factory ReceiptStyle.halmashauriDefault() => const ReceiptStyle();
+
+  /// The printed title, honouring the editable override.
+  String get resolvedTitle =>
+      (titleText == null || titleText!.trim().isEmpty)
+          ? 'STAKABADHI YA MALIPO'
+          : titleText!.trim();
 
   ReceiptStyle copyWith({
     int? version,
     SectionStyle? businessName,
+    String? titleText,
+    bool clearTitleText = false,
     SectionStyle? title,
     SectionStyle? reference,
     SectionStyle? date,
@@ -297,12 +312,19 @@ class ReceiptStyle {
     SectionStyle? parties,
     SectionStyle? qr,
     SectionStyle? footer,
+    bool? headerEnabled,
+    SectionStyle? header,
     bool? slashedZero,
     bool? amountInWords,
+    WordsLanguage? wordsLanguage,
+    bool? wordsInBrackets,
+    String? wordsOverride,
+    bool clearWordsOverride = false,
   }) =>
       ReceiptStyle(
         version: version ?? this.version,
         businessName: businessName ?? this.businessName,
+        titleText: clearTitleText ? null : (titleText ?? this.titleText),
         title: title ?? this.title,
         reference: reference ?? this.reference,
         date: date ?? this.date,
@@ -316,13 +338,20 @@ class ReceiptStyle {
         parties: parties ?? this.parties,
         qr: qr ?? this.qr,
         footer: footer ?? this.footer,
+        headerEnabled: headerEnabled ?? this.headerEnabled,
+        header: header ?? this.header,
         slashedZero: slashedZero ?? this.slashedZero,
         amountInWords: amountInWords ?? this.amountInWords,
+        wordsLanguage: wordsLanguage ?? this.wordsLanguage,
+        wordsInBrackets: wordsInBrackets ?? this.wordsInBrackets,
+        wordsOverride:
+            clearWordsOverride ? null : (wordsOverride ?? this.wordsOverride),
       );
 
   Map<String, Object?> toJson() => {
         'version': version,
         'businessName': businessName.toJson(),
+        'titleText': titleText,
         'title': title.toJson(),
         'reference': reference.toJson(),
         'date': date.toJson(),
@@ -336,12 +365,17 @@ class ReceiptStyle {
         'parties': parties.toJson(),
         'qr': qr.toJson(),
         'footer': footer.toJson(),
+        'headerEnabled': headerEnabled,
+        'header': header.toJson(),
         'slashedZero': slashedZero,
         'amountInWords': amountInWords,
+        'wordsLanguage': wordsLanguage.name,
+        'wordsInBrackets': wordsInBrackets,
+        'wordsOverride': wordsOverride,
       };
 
-  /// Missing keys, wrong types and unknown enum names all fall back to the
-  /// default section, so a malformed style can never break printing.
+  /// Missing keys, wrong types and unknown enum names fall back to the
+  /// section's shipped default, so malformed JSON can never break a print.
   factory ReceiptStyle.fromJson(Map<String, Object?> json) {
     final base = ReceiptStyle.halmashauriDefault();
     SectionStyle section(String key, SectionStyle fallback) {
@@ -359,6 +393,7 @@ class ReceiptStyle {
     return base.copyWith(
       version: json['version'] is int ? json['version']! as int : currentVersion,
       businessName: section('businessName', base.businessName),
+      titleText: json['titleText'] is String ? json['titleText'] as String : null,
       title: section('title', base.title),
       reference: section('reference', base.reference),
       date: section('date', base.date),
@@ -376,14 +411,26 @@ class ReceiptStyle {
       parties: section('parties', base.parties),
       qr: section('qr', base.qr),
       footer: section('footer', base.footer),
+      headerEnabled:
+          json['headerEnabled'] is bool ? json['headerEnabled']! as bool : false,
+      header: section('header', base.header),
       slashedZero:
           json['slashedZero'] is bool ? json['slashedZero']! as bool : false,
       amountInWords:
           json['amountInWords'] is bool ? json['amountInWords']! as bool : false,
+      wordsLanguage: _enumByName(
+        WordsLanguage.values,
+        json['wordsLanguage'],
+        WordsLanguage.english,
+      ),
+      wordsInBrackets: json['wordsInBrackets'] is bool
+          ? json['wordsInBrackets']! as bool
+          : true,
+      wordsOverride:
+          json['wordsOverride'] is String ? json['wordsOverride'] as String : null,
     );
   }
 
-  /// Decodes a stored JSON string; anything unreadable yields the default.
   static ReceiptStyle decode(String? source) {
     if (source == null || source.trim().isEmpty) {
       return ReceiptStyle.halmashauriDefault();
@@ -394,7 +441,7 @@ class ReceiptStyle {
         return ReceiptStyle.fromJson(Map<String, Object?>.from(decoded));
       }
     } catch (_) {
-      // A corrupt style must never block a print; fall back to the default.
+      // Corrupt JSON must never block a print.
     }
     return ReceiptStyle.halmashauriDefault();
   }
@@ -406,6 +453,7 @@ class ReceiptStyle {
       other is ReceiptStyle &&
       other.version == version &&
       other.businessName == businessName &&
+      other.titleText == titleText &&
       other.title == title &&
       other.reference == reference &&
       other.date == date &&
@@ -419,13 +467,19 @@ class ReceiptStyle {
       other.parties == parties &&
       other.qr == qr &&
       other.footer == footer &&
+      other.headerEnabled == headerEnabled &&
+      other.header == header &&
       other.slashedZero == slashedZero &&
-      other.amountInWords == amountInWords;
+      other.amountInWords == amountInWords &&
+      other.wordsLanguage == wordsLanguage &&
+      other.wordsInBrackets == wordsInBrackets &&
+      other.wordsOverride == wordsOverride;
 
   @override
   int get hashCode => Object.hashAll([
         version,
         businessName,
+        titleText,
         title,
         reference,
         date,
@@ -439,8 +493,13 @@ class ReceiptStyle {
         parties,
         qr,
         footer,
+        headerEnabled,
+        header,
         slashedZero,
         amountInWords,
+        wordsLanguage,
+        wordsInBrackets,
+        wordsOverride,
       ]);
 }
 
@@ -458,47 +517,17 @@ T _enumByName<T extends Enum>(List<T> values, Object? name, T fallback) {
 // ---------------------------------------------------------------------------
 
 const _ones = [
-  '',
-  'ONE',
-  'TWO',
-  'THREE',
-  'FOUR',
-  'FIVE',
-  'SIX',
-  'SEVEN',
-  'EIGHT',
-  'NINE',
-  'TEN',
-  'ELEVEN',
-  'TWELVE',
-  'THIRTEEN',
-  'FOURTEEN',
-  'FIFTEEN',
-  'SIXTEEN',
-  'SEVENTEEN',
-  'EIGHTEEN',
-  'NINETEEN',
+  '', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT',
+  'NINE', 'TEN', 'ELEVEN', 'TWELVE', 'THIRTEEN', 'FOURTEEN', 'FIFTEEN',
+  'SIXTEEN', 'SEVENTEEN', 'EIGHTEEN', 'NINETEEN',
 ];
 
 const _tens = [
-  '',
-  '',
-  'TWENTY',
-  'THIRTY',
-  'FORTY',
-  'FIFTY',
-  'SIXTY',
-  'SEVENTY',
-  'EIGHTY',
-  'NINETY',
+  '', '', 'TWENTY', 'THIRTY', 'FORTY', 'FIFTY', 'SIXTY', 'SEVENTY',
+  'EIGHTY', 'NINETY',
 ];
 
-/// Renders a whole-shilling amount in uppercase English words, e.g.
-/// `668000` → `SIX HUNDRED SIXTY-EIGHT THOUSAND`.
-///
-/// Deliberately plain and self-contained — no locale dependency, and the
-/// printed receipt uses only the words, not a sentence. Negative amounts
-/// (never printed) return `MINUS ...`.
+/// Uppercase English words for a whole-shilling amount.
 String amountInWords(int amount) {
   if (amount == 0) return 'ZERO';
   final negative = amount < 0;
@@ -515,8 +544,7 @@ String amountInWords(int amount) {
   add(n ~/ 1000000 % 1000, 'MILLION');
   add(n ~/ 1000 % 1000, 'THOUSAND');
   add(n % 1000, '');
-  n = n; // values above a billion are not expected on a receipt
-
+  n = n;
   final joined = groups.join(' ');
   return negative ? 'MINUS $joined' : joined;
 }
@@ -537,3 +565,62 @@ String _belowThousand(int n) {
   }
   return parts.join(' ');
 }
+
+// ---------------------------------------------------------------------------
+// Kiswahili amount in words
+// ---------------------------------------------------------------------------
+
+const _swOnes = [
+  '', 'MOJA', 'MBILI', 'TATU', 'NNE', 'TANO', 'SITA', 'SABA', 'NANE',
+  'TISA', 'KUMI', 'KUMI NA MOJA', 'KUMI NA MBILI', 'KUMI NA TATU',
+  'KUMI NA NNE', 'KUMI NA TANO', 'KUMI NA SITA', 'KUMI NA SABA',
+  'KUMI NA NANE', 'KUMI NA TISA',
+];
+
+const _swTens = [
+  '', '', 'ISHIRINI', 'THELATHINI', 'AROBAINI', 'HAMSINI', 'SITINI',
+  'SABINI', 'THEMANINI', 'TISAINI',
+];
+
+/// Uppercase Kiswahili words, no currency word.
+///
+/// Grouping follows the council sample: LAKI (100,000), ELFU (1,000),
+/// MIA (100). 50,000 → ELFU HAMSINI; 668,000 → LAKI SITA NA ELFU SITINI NA
+/// NANE. The generated text is editable per sale in the style editor.
+String amountInWordsSwahili(int amount) {
+  if (amount == 0) return 'SIFURI';
+  final negative = amount < 0;
+  var n = amount.abs();
+  final parts = <String>[];
+
+  final millions = n ~/ 1000000;
+  n %= 1000000;
+  final lakhs = n ~/ 100000;
+  n %= 100000;
+  final thousands = n ~/ 1000;
+  n %= 1000;
+  final hundreds = n ~/ 100;
+  final rest = n % 100;
+
+  if (millions > 0) parts.add('MILIONI ${_swBelowHundred(millions)}');
+  if (lakhs > 0) parts.add('LAKI ${_swBelowHundred(lakhs)}');
+  if (thousands > 0) parts.add('ELFU ${_swBelowHundred(thousands)}');
+  if (hundreds > 0) parts.add('MIA ${_swBelowHundred(hundreds)}');
+  if (rest > 0) parts.add(_swBelowHundred(rest));
+
+  final joined = parts.join(' NA ');
+  return negative ? 'HASI $joined' : joined;
+}
+
+String _swBelowHundred(int n) {
+  if (n < 20) return _swOnes[n];
+  final ten = _swTens[n ~/ 10];
+  final unit = n % 10;
+  return unit == 0 ? ten : '$ten NA ${_swOnes[unit]}';
+}
+
+/// The words for [amount] in [language].
+String amountInWordsFor(int amount, WordsLanguage language) =>
+    language == WordsLanguage.swahili
+        ? amountInWordsSwahili(amount)
+        : amountInWords(amount);

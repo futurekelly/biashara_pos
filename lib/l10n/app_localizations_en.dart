@@ -921,6 +921,99 @@ class AppLocalizationsEn extends AppLocalizations {
       'Font and slashed zero apply to the PDF and this preview. Thermal printing uses the printer\'s built-in font.';
 
   @override
+  String get styleGroupLayout => 'Lines';
+
+  @override
+  String get styleGroupHeader => 'Header';
+
+  @override
+  String get styleGroupReference => 'Reference';
+
+  @override
+  String get styleGroupItems => 'Items';
+
+  @override
+  String get styleGroupTotals => 'Totals';
+
+  @override
+  String get styleGroupFooter => 'Footer';
+
+  @override
+  String get styleTitleText => 'Title text';
+
+  @override
+  String get styleTitleTextHint => 'STAKABADHI YA MALIPO';
+
+  @override
+  String get styleHeaderEnabled => 'Show address, phone and TIN';
+
+  @override
+  String get styleWordsLanguage => 'Amount in words';
+
+  @override
+  String get styleWordsEnglish => 'English';
+
+  @override
+  String get styleWordsSwahili => 'Kiswahili';
+
+  @override
+  String get styleWordsBrackets => 'Put the words in brackets';
+
+  @override
+  String get styleWordsCustom => 'Words for this receipt';
+
+  @override
+  String get styleWordsCustomHint => 'Leave empty to generate automatically';
+
+  @override
+  String get styleWordsCustomBusinessNote =>
+      'Word edits apply to one receipt only. Open a receipt to edit its words.';
+
+  @override
+  String get styleFontTypewriter => 'Typewriter';
+
+  @override
+  String get styleFontPlain => 'Plain';
+
+  @override
+  String get styleUseAsDefaultOff => 'This receipt only';
+
+  @override
+  String get styleUseAsDefaultOn => 'This and future receipts';
+
+  @override
+  String get styleSaved => 'Receipt style saved';
+
+  @override
+  String get styleUndo => 'Undo';
+
+  @override
+  String get styleResetConfirmTitle => 'Reset receipt style?';
+
+  @override
+  String get styleResetConfirmBody =>
+      'This removes your customizations and restores the default look.';
+
+  @override
+  String styleCountCapped(int max) {
+    return 'Maximum $max characters on this paper width.';
+  }
+
+  @override
+  String get styleSlashedZeroSample => '0 vs 0';
+
+  @override
+  String get fontTestPrint => 'Printer font test';
+
+  @override
+  String get fontTestSent =>
+      'Font test sent. Check the paper for slashed zeros.';
+
+  @override
+  String get fontTestFailed =>
+      'Font test failed. Check the printer connection.';
+
+  @override
   String get onboardingNext => 'Next';
 
   @override

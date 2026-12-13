@@ -278,6 +278,54 @@ both freeze a non-NULL style.
 
 **Verification:** `flutter analyze` 0 issues · `flutter test` **194/194**.
 
+### 2.9 Style corrections round (14 December 2026)
+
+Five defects reported from real use, plus the frozen-path review:
+
+1. **Amount in words** now supports **English and Kiswahili**, a brackets
+   toggle (ON `50,000 (FIFTY THOUSAND)`, OFF `50,000 FIFTY THOUSAND`), and a
+   per-sale editable wording frozen on the sale. Kiswahili uses LAKI / ELFU /
+   MIA grouping: 50,000 → `ELFU HAMSINI`; 668,000 → `LAKI SITA NA ELFU SITINI
+   NA NANE`.
+2. **Editable title** (`titleText`), printed by thermal, PDF and the on-screen
+   card and frozen per sale; blank falls back to `STAKABADHI YA MALIPO`.
+3. **Slashed zero in the PDF rewritten.** The old version computed the slash
+   from the container, so right-aligned numbers got stray slashes and the
+   columns shifted. The new one uses an exact-width box (length × 0.6 em) and
+   places each slash at `index × digitWidth` from the text origin. No
+   character is inserted, so text width, spacing and column alignment are
+   identical to slashed-zero-off. Mono only.
+4. **Default rule count is 38** for the separator and divider, capped at the
+   paper width (32 at 58 mm, 48 at 80 mm) so a rule can never wrap.
+5. **No technical warnings in the client UI.** The "PDF and on-screen only"
+   notes were removed; fonts are labelled Typewriter/Plain with `Aa 123`
+   samples. The limitation remains documented here and in code comments.
+
+Additional changes this round:
+
+- **`buildReceipt` no longer falls back to the business style.** The style
+  resolves from the sale only; `decode(null)` returns the shipped default.
+- **GS ! seam proven by test:** bytes appear unwrapped, before the text they
+  size, reset after every sized section, and a reset precedes the QR. On
+  58 mm, double-width is degraded to double-height so a 33-char Kumb. Na.
+  never wraps to four lines.
+- **Optional company header** (address, phone, TIN), default OFF, prints only
+  fields that exist.
+- **Printer font test** (Settings → Printer): prints digits and the sample
+  amounts in font A, then font B, so the owner can see on paper whether the
+  client's printer draws slashed zeros. The app cannot install a font into
+  the printer, so this is the only honest answer for the hardware.
+- Editor: grouped sections, consequence copy for "This receipt only" vs
+  "This and future receipts", reset confirmation, and Save Undo via the
+  returned previous style.
+
+**Note for Kelvin:** the v6→v7 repair changes one receipt once — a sale
+printed under the buggy v6 build renders with the default style after v7.
+That is the intended repair, not a regression.
+
+**Open:** the real 58/80 mm printer run for `GS !`, the printer-font result,
+and the client's decision on the optional address/TIN block.
+
 ---
 
 ## 3. Decisions locked in

@@ -11,6 +11,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/dialog_forms.dart';
 import '../../l10n/app_localizations.dart';
+import '../settings/receipt_style_screen.dart' show ReceiptStyleEditResult;
 
 /// Receipt detail: B&W paper receipt card, real Code 128 barcode, Share /
 /// Download / Print, Void with reason + audit trail.
@@ -108,8 +109,28 @@ class _ReceiptDetailScreenState extends ConsumerState<ReceiptDetailScreen> {
             IconButton(
               tooltip: l10n.receiptStyleTitle,
               icon: const Icon(Icons.tune),
-              onPressed: () =>
-                  context.push('/receipts/${widget.saleId}/style'),
+              onPressed: () async {
+                final result = await context
+                    .push<ReceiptStyleEditResult>('/receipts/${widget.saleId}/style');
+                if (result == null || !context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(l10n.styleSaved),
+                    action: SnackBarAction(
+                      label: l10n.styleUndo,
+                      onPressed: () async {
+                        await ref
+                            .read(saleRepositoryProvider)
+                            .setReceiptStyle(
+                              widget.saleId,
+                              result.previous.encode(),
+                            );
+                        ref.invalidate(receiptProvider(widget.saleId));
+                      },
+                    ),
+                  ),
+                );
+              },
             ),
         ],
       ),
@@ -505,10 +526,26 @@ class HalmashauriReceiptCard extends StatelessWidget {
         : ch * count;
   }
 
+  /// Numeric style; adds the slashed-zero font feature when enabled and the
+  /// section is mono (a proportional font has no fixed zero cell).
+  TextStyle _numericStyle(SectionStyle s, {Color color = Colors.black87}) {
+    final base = _textStyle(s, color: color);
+    if (!receipt.style.slashedZero || s.font != ReceiptFont.mono) return base;
+    return base.copyWith(fontFeatures: const [FontFeature.slashedZero()]);
+  }
+
   @override
   Widget build(BuildContext context) {
     const black = Colors.black87;
     final style = receipt.style;
+    final totalText = receipt.total.formatPlain();
+    final generatedWords = amountInWordsFor(
+      receipt.total.roundToTsh().minor ~/ 100,
+      style.wordsLanguage,
+    );
+    final words = (style.wordsOverride ?? '').trim().isEmpty
+        ? generatedWords
+        : style.wordsOverride!.trim();
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -527,6 +564,20 @@ class HalmashauriReceiptCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (style.headerEnabled) ...[
+              if ((receipt.businessAddress ?? '').trim().isNotEmpty)
+                Text(receipt.businessAddress!.trim(),
+                    textAlign: _align(style.header),
+                    style: _textStyle(style.header)),
+              if ((receipt.businessPhone ?? '').trim().isNotEmpty)
+                Text(receipt.businessPhone!.trim(),
+                    textAlign: _align(style.header),
+                    style: _textStyle(style.header)),
+              if ((receipt.tin ?? '').trim().isNotEmpty)
+                Text('TIN: ${receipt.tin!.trim()}',
+                    textAlign: _align(style.header),
+                    style: _textStyle(style.header)),
+            ],
             Text(
               receipt.businessName.toUpperCase(),
               textAlign: _align(style.businessName),
@@ -544,7 +595,7 @@ class HalmashauriReceiptCard extends StatelessWidget {
               ),
             ),
             Text(
-              'STAKABADHI YA MALIPO',
+              style.resolvedTitle,
               textAlign: _align(style.title),
               style: _textStyle(style.title),
             ),
@@ -631,7 +682,7 @@ class HalmashauriReceiptCard extends StatelessWidget {
                     child: Align(
                       alignment: _alignment(style.numbers),
                       child: Text(line.unitPrice.formatPlain(),
-                          style: _textStyle(style.numbers)),
+                          style: _numericStyle(style.numbers)),
                     ),
                   ),
                   Expanded(
@@ -639,7 +690,7 @@ class HalmashauriReceiptCard extends StatelessWidget {
                     child: Align(
                       alignment: _alignment(style.numbers),
                       child: Text(line.lineTotal.formatPlain(),
-                          style: _textStyle(style.numbers)),
+                          style: _numericStyle(style.numbers)),
                     ),
                   ),
                 ],
@@ -650,13 +701,16 @@ class HalmashauriReceiptCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text('JUMLA:', style: _textStyle(style.total)),
-                Text(
-                  style.amountInWords
-                      ? '${receipt.total.formatPlain()} '
-                          '(${amountInWords(receipt.total.roundToTsh().minor ~/ 100)})'
-                      : receipt.total.formatPlain(),
-                  textAlign: TextAlign.right,
-                  style: _textStyle(style.total),
+                Flexible(
+                  child: Text(
+                    style.amountInWords
+                        ? (style.wordsInBrackets
+                            ? '$totalText ($words)'
+                            : '$totalText $words')
+                        : totalText,
+                    textAlign: TextAlign.right,
+                    style: _numericStyle(style.total),
+                  ),
                 ),
               ],
             ),

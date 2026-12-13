@@ -278,17 +278,14 @@ class PdfReceiptService implements PdfService {
 
     /// One styled section: text at the section's size/bold/align, with
     /// the slashed zero applied to numeric sections when the style asks.
-    ///
-    /// Deliberately NOT a `Container(width: infinity)`: that asserts when a
-    /// section sits inside a Row (the Maelezo header). Align fills the
-    /// available width in a stretch Column and sizes to its child in a Row.
+    /// Uses Align so an exact-width slashed number keeps its own width.
     pw.Widget section(
       String text,
       SectionStyle s, {
       bool numeric = false,
     }) {
-      final content = numeric && receiptStyle.slashedZero
-          ? slashed(text, styleOf(s), alignOf(s.align))
+      final content = numeric && receiptStyle.slashedZero && s.font == ReceiptFont.mono
+          ? slashed(text, styleOf(s))
           : pw.Text(
               text,
               style: styleOf(s),
@@ -330,12 +327,24 @@ class PdfReceiptService implements PdfService {
         bold: header || receiptStyle.numbers.bold,
       );
       final st = styleOf(s);
-      final useSlashed = receiptStyle.slashedZero;
+      final useSlashed =
+          receiptStyle.slashedZero && receiptStyle.numbers.font == ReceiptFont.mono;
+
       pw.Widget cell(String text, pw.TextAlign align, {bool bold = false}) {
         final style = bold ? styleOf(s.copyWith(bold: true)) : st;
-        return useSlashed
-            ? slashed(text, style, align)
-            : pw.Text(text, style: style, textAlign: align);
+        if (!useSlashed) {
+          return pw.Text(text, style: style, textAlign: align);
+        }
+        return pw.Align(
+          alignment: switch (align) {
+            pw.TextAlign.right => pw.Alignment.centerRight,
+            pw.TextAlign.center => pw.Alignment.center,
+            _ => pw.Alignment.centerLeft,
+          },
+          // Exact-width widget keeps the glyph cells stable; the slash is
+          // overlaid without inserting characters or moving the text.
+          child: slashed(text, style),
+        );
       }
 
       return pw.Row(
@@ -398,6 +407,15 @@ class PdfReceiptService implements PdfService {
     }
 
     return [
+      // Optional company block, OFF by default; only real fields print.
+      if (receiptStyle.headerEnabled) ...[
+        if ((receipt.businessAddress ?? '').trim().isNotEmpty)
+          section(receipt.businessAddress!.trim(), receiptStyle.header),
+        if ((receipt.businessPhone ?? '').trim().isNotEmpty)
+          section(receipt.businessPhone!.trim(), receiptStyle.header),
+        if ((receipt.tin ?? '').trim().isNotEmpty)
+          section('TIN: ${receipt.tin!.trim()}', receiptStyle.header),
+      ],
       // The business name is wrapped: a long name must never be cut off or
       // overflow the thermal page (the client's printed sample showed the
       // name clipped at the paper edge).
@@ -410,7 +428,7 @@ class PdfReceiptService implements PdfService {
       ))
         section(chunk, receiptStyle.businessName),
       separator(),
-      section('STAKABADHI YA MALIPO', receiptStyle.title),
+      section(receiptStyle.resolvedTitle, receiptStyle.title),
       if (receiptStyle.reference.align == ReceiptAlign.center) ...[
         section('Na.', receiptStyle.reference),
         for (final chunk in _wrapChars(
@@ -457,8 +475,18 @@ class PdfReceiptService implements PdfService {
       separator(),
       if (receiptStyle.amountInWords)
         section(
-          'JUMLA:${receipt.total.formatPlain()} '
-          '(${amountInWords(receipt.total.roundToTsh().minor ~/ 100)})',
+          () {
+            final generated = amountInWordsFor(
+              receipt.total.roundToTsh().minor ~/ 100,
+              receiptStyle.wordsLanguage,
+            );
+            final words = (receiptStyle.wordsOverride ?? '').trim().isEmpty
+                ? generated
+                : receiptStyle.wordsOverride!.trim();
+            return receiptStyle.wordsInBrackets
+                ? 'JUMLA:${receipt.total.formatPlain()} ($words)'
+                : 'JUMLA:${receipt.total.formatPlain()} $words';
+          }(),
           receiptStyle.total,
           numeric: true,
         )
@@ -492,59 +520,62 @@ class PdfReceiptService implements PdfService {
     ];
   }
 
-  /// Renders [text] with a slash drawn through every `0`.
+  /// Renders [text] with a vector slash drawn through every `0`.
   ///
-  /// The `pdf` package's TextStyle has no font-feature support, and the
-  /// bundled JetBrains Mono has no slashed-zero glyph, so the slash is
-  /// DRAWN: the text paints normally, then a thin vector stroke crosses
-  /// each zero's cell. Only the digits are measured (a monospace font
-  /// makes every glyph the same width), so the slash lands on the zero.
-  pw.Widget slashed(String text, pw.TextStyle style, pw.TextAlign align) {
-    return pw.LayoutBuilder(
-      builder: (context, constraints) {
-        final maxWidth = constraints?.maxWidth ?? double.infinity;
-        final fontSize = style.fontSize ?? 8;
-        final digitWidth = fontSize * 0.6;
-        final lineWidth = text.length * digitWidth;
-        // An unbounded width (a Row/expanded edge) falls back to the text's
-        // own width so no infinity ever reaches the PDF transform.
-        final available = maxWidth.isFinite ? maxWidth : lineWidth;
-        // Locate each '0' so the stroke can be drawn over its cell.
-        final zeroCenters = <int>[];
-        for (var i = 0; i < text.length; i++) {
-          if (text[i] == '0') zeroCenters.add(i);
-        }
-        if (zeroCenters.isEmpty) {
-          return pw.Text(text, style: style, textAlign: align);
-        }
-        final offset = switch (align) {
-          pw.TextAlign.center => (available - lineWidth) / 2,
-          pw.TextAlign.right => available - lineWidth,
-          _ => 0.0,
-        };
-        return pw.Stack(
-          children: [
-            pw.Text(text, style: style, textAlign: align),
-            ...zeroCenters.map(
-              (i) => pw.Positioned(
-                left: offset + i * digitWidth + digitWidth * 0.15,
-                top: fontSize * 0.15,
-                child: pw.CustomPaint(
-                  size: PdfPoint(digitWidth * 0.7, fontSize * 0.7),
-                  painter: (canvas, size) {
-                    canvas
-                      ..setStrokeColor(PdfColors.black)
-                      ..setLineWidth(fontSize * 0.07)
-                      ..moveTo(size.x, 0)
-                      ..lineTo(0, size.y)
-                      ..strokePath();
-                  },
-                ),
+  /// The `pdf` package's TextStyle has no font-feature support, so the
+  /// slash is a drawn line, never an extra character: the text keeps its
+  /// exact width, spacing and alignment, and only the stroke is overlaid.
+  ///
+  /// Geometry is computed from the *text start*, not from the container.
+  /// The widget is exactly `text.length * digitWidth` wide and the caller
+  /// aligns that box (left/centre/right). That is what fixes the old bug
+  /// where right-aligned numbers got slashes at the cell's left edge.
+  /// Mono only: a proportional font has no fixed cell width, so slashed
+  /// zero is not offered for sans sections.
+  pw.Widget slashed(String text, pw.TextStyle style) {
+    final fontSize = style.fontSize ?? 8;
+    // JetBrains Mono advances 0.6 em per glyph.
+    final digitWidth = fontSize * 0.6;
+    final width = text.length * digitWidth;
+    final height = fontSize * 1.25;
+    final zeros = <int>[];
+    for (var i = 0; i < text.length; i++) {
+      if (text[i] == '0') zeros.add(i);
+    }
+    if (zeros.isEmpty) return pw.Text(text, style: style);
+
+    final slashWidth = digitWidth * 0.55;
+    final slashHeight = fontSize * 0.62;
+    return pw.SizedBox(
+      width: width,
+      height: height,
+      child: pw.Stack(
+        children: [
+          // Text starts at the box's left edge, so index * digitWidth is
+          // the true glyph origin — no alignment offset involved.
+          pw.Positioned(
+            left: 0,
+            top: (height - fontSize * 1.15) / 2,
+            child: pw.Text(text, style: style),
+          ),
+          for (final i in zeros)
+            pw.Positioned(
+              left: i * digitWidth + (digitWidth - slashWidth) / 2,
+              top: (height - slashHeight) / 2,
+              child: pw.CustomPaint(
+                size: PdfPoint(slashWidth, slashHeight),
+                painter: (canvas, size) {
+                  canvas
+                    ..setStrokeColor(PdfColors.black)
+                    ..setLineWidth(fontSize * 0.075)
+                    ..moveTo(size.x, 0)
+                    ..lineTo(0, size.y)
+                    ..strokePath();
+                },
               ),
             ),
-          ],
-        );
-      },
+        ],
+      ),
     );
   }
 

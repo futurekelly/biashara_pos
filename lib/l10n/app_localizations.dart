@@ -1868,6 +1868,180 @@ abstract class AppLocalizations {
   /// **'Font and slashed zero apply to the PDF and this preview. Thermal printing uses the printer\'s built-in font.'**
   String get styleThermalNote;
 
+  /// No description provided for @styleGroupLayout.
+  ///
+  /// In en, this message translates to:
+  /// **'Lines'**
+  String get styleGroupLayout;
+
+  /// No description provided for @styleGroupHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'Header'**
+  String get styleGroupHeader;
+
+  /// No description provided for @styleGroupReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Reference'**
+  String get styleGroupReference;
+
+  /// No description provided for @styleGroupItems.
+  ///
+  /// In en, this message translates to:
+  /// **'Items'**
+  String get styleGroupItems;
+
+  /// No description provided for @styleGroupTotals.
+  ///
+  /// In en, this message translates to:
+  /// **'Totals'**
+  String get styleGroupTotals;
+
+  /// No description provided for @styleGroupFooter.
+  ///
+  /// In en, this message translates to:
+  /// **'Footer'**
+  String get styleGroupFooter;
+
+  /// No description provided for @styleTitleText.
+  ///
+  /// In en, this message translates to:
+  /// **'Title text'**
+  String get styleTitleText;
+
+  /// No description provided for @styleTitleTextHint.
+  ///
+  /// In en, this message translates to:
+  /// **'STAKABADHI YA MALIPO'**
+  String get styleTitleTextHint;
+
+  /// No description provided for @styleHeaderEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Show address, phone and TIN'**
+  String get styleHeaderEnabled;
+
+  /// No description provided for @styleWordsLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount in words'**
+  String get styleWordsLanguage;
+
+  /// No description provided for @styleWordsEnglish.
+  ///
+  /// In en, this message translates to:
+  /// **'English'**
+  String get styleWordsEnglish;
+
+  /// No description provided for @styleWordsSwahili.
+  ///
+  /// In en, this message translates to:
+  /// **'Kiswahili'**
+  String get styleWordsSwahili;
+
+  /// No description provided for @styleWordsBrackets.
+  ///
+  /// In en, this message translates to:
+  /// **'Put the words in brackets'**
+  String get styleWordsBrackets;
+
+  /// No description provided for @styleWordsCustom.
+  ///
+  /// In en, this message translates to:
+  /// **'Words for this receipt'**
+  String get styleWordsCustom;
+
+  /// No description provided for @styleWordsCustomHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave empty to generate automatically'**
+  String get styleWordsCustomHint;
+
+  /// No description provided for @styleWordsCustomBusinessNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Word edits apply to one receipt only. Open a receipt to edit its words.'**
+  String get styleWordsCustomBusinessNote;
+
+  /// No description provided for @styleFontTypewriter.
+  ///
+  /// In en, this message translates to:
+  /// **'Typewriter'**
+  String get styleFontTypewriter;
+
+  /// No description provided for @styleFontPlain.
+  ///
+  /// In en, this message translates to:
+  /// **'Plain'**
+  String get styleFontPlain;
+
+  /// No description provided for @styleUseAsDefaultOff.
+  ///
+  /// In en, this message translates to:
+  /// **'This receipt only'**
+  String get styleUseAsDefaultOff;
+
+  /// No description provided for @styleUseAsDefaultOn.
+  ///
+  /// In en, this message translates to:
+  /// **'This and future receipts'**
+  String get styleUseAsDefaultOn;
+
+  /// No description provided for @styleSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Receipt style saved'**
+  String get styleSaved;
+
+  /// No description provided for @styleUndo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get styleUndo;
+
+  /// No description provided for @styleResetConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset receipt style?'**
+  String get styleResetConfirmTitle;
+
+  /// No description provided for @styleResetConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This removes your customizations and restores the default look.'**
+  String get styleResetConfirmBody;
+
+  /// No description provided for @styleCountCapped.
+  ///
+  /// In en, this message translates to:
+  /// **'Maximum {max} characters on this paper width.'**
+  String styleCountCapped(int max);
+
+  /// No description provided for @styleSlashedZeroSample.
+  ///
+  /// In en, this message translates to:
+  /// **'0 vs 0'**
+  String get styleSlashedZeroSample;
+
+  /// No description provided for @fontTestPrint.
+  ///
+  /// In en, this message translates to:
+  /// **'Printer font test'**
+  String get fontTestPrint;
+
+  /// No description provided for @fontTestSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Font test sent. Check the paper for slashed zeros.'**
+  String get fontTestSent;
+
+  /// No description provided for @fontTestFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Font test failed. Check the printer connection.'**
+  String get fontTestFailed;
+
   /// No description provided for @onboardingNext.
   ///
   /// In en, this message translates to:
