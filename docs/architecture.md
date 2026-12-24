@@ -1,0 +1,207 @@
+# Biashara POS — Architecture Map
+
+**Status:** v1.0.2 · schema v7 · 206 tests · Flutter 3.50.1 / Dart 3.14
+**Purpose:** the map every session reads first. Paths are relative to the repo root.
+Update this file when a structural fact changes (new table, new renderer, new gate).
+
+---
+
+## 1. What it is
+
+Offline-first point-of-sale and receipt app. Android-first, SQLite (Drift),
+no backend. English + Kiswahili. The client's primary workflow is
+**Halmashauri payment receipts** (`STAKABADHI YA MALIPO`) with a retail sale
+flow alongside it. Business type decides which flow is primary — see §3.
+
+---
+
+## 2. Data layer
+
+**Database:** `lib/core/data/app_database.dart` — `AppDatabase`, schema **v7**
+(`:311`). Tables (`@DriftDatabase` at `:282`):
+
+`businesses`, `products`, `categories`, `customers`, `sales`, `sale_items`,
+`templates`, `audit_logs`, `counters`, `payment_parties`.
+
+- Money is **integer minor units** everywhere (`lib/core/utils/money.dart`).
+- Receipt numbers: `YYYYMMDD-NNNN` daily serial.
+- Kumb. Na.: fixed 23-char prefix + 10-digit counter (`counters.next_suffix`).
+- Na.: UUID v4 per sale (`receipt_format.dart:generateNaRef`).
+- `sales.receiptTemplate` and `sales.receiptStyleJson` are **frozen** on each
+  sale. `NULL` style is never written by normal paths (v7); `decode(null)`
+  returns the shipped default.
+- Migrations are **additive** (`:300-430`): `if (from < N) m.addColumn(...)` +
+  backfill. Never delete rows. Every change needs a `migration_test.dart` case.
+- Backups: `lib/core/services/backup_service.dart:48-62` exports business,
+  products, customers, sales, saleItems, templates, auditLogs, categories,
+  counters, paymentParties. Restore (`:85-94`) deletes and re-inserts all,
+  including `counters` (so numbering continues).
+
+**Style model:** `lib/core/data/receipt_style.dart` — 14 sections + optional
+header block + `wordsLanguage`/`wordsInBrackets`/`wordsOverride`/`titleText`.
+Unknown/missing JSON always falls back to the shipped default. Amounts in
+English and Kiswahili live here (`amountInWords`, `amountInWordsSwahili`).
+
+**Repositories:** `lib/core/data/repositories.dart` — all DB access.
+`SaleRepository.recordSale` (`:362-465`) is the only sale writer;
+`PaymentPartyRepository` (`:566`) stores and suggests Mpokea/Mlipaji names;
+`SaleRepository.setReceiptStyle` (`:336`) re-styles one sale.
+
+---
+
+## 3. Business-type branching points
+
+Stored on `businesses.businessType` (`app_database.dart:43`); Halmashauri key
+is `halmashauriBusinessType` (`lib/core/data/halmashauri.dart:15`).
+
+| Where | What it does |
+|---|---|
+| `halmashauri.dart:38,60` | `effectiveBusinessTemplate`, `isHalmashauriBusiness` |
+| `settings_screen.dart:294` | hides VAT/discount sections |
+| `sale_screen.dart:256,366,465` | hides discount, requires Mpokea/Mlipaji |
+| `repositories.dart:46,76` | registration defaults; switching type flips VAT/discount |
+| `register_screen.dart:40` | fresh registration defaults Halmashauri |
+
+There is **no central gate** today — each screen calls
+`isHalmashauriBusiness` itself. Any "Halmashauri mode" work should introduce
+one provider and migrate these call sites to it.
+
+---
+
+## 4. Routing and navigation
+
+`lib/core/routing/app_router.dart` — `routerProvider` (`GoRouter`), PIN-gate
+redirect at `:38-93`. `ShellRoute` (`:122-139`) wraps
+`/home /sale /products /receipts /reports /settings`.
+
+`lib/core/widgets/app_shell.dart` — `_tabs` (`:19`) defines the six bottom
+destinations (`:40-68`); the shell is hard-wired to those six.
+
+Hard-coded jumps worth knowing before changing tabs:
+- `dashboard_screen.dart:95` → `/sale`
+- `receipts_screen.dart:63` → `/sale` (empty state)
+- `receipt_success_screen.dart:174` → `/sale` (new sale again)
+- `sale_screen.dart:636` → `/receipt-success?sale=..&celebrate=1`
+- `create_pin_screen.dart:129`, `recovery_setup_screen.dart:68` → `/home`
+
+Other routes of interest: `/settings/printer`, `/settings/backup`,
+`/settings/receipt-style`, `/receipts/:id/style`, `/products/add`,
+`/products/:id/edit`, `/receipts/:id/pdf`.
+
+---
+
+## 5. Sale flow
+
+`lib/features/sale/sale_screen.dart` — three steps (`:79-81`):
+`SaleStep.cart → checkout → payment`. Cart adds products; checkout has
+customer + discount; payment (`:454`) has Mpokea/Mlipaji, method chips,
+tendered/change and **Kiasi kilichopokelewa**.
+
+State: `SaleDraft` / `SaleNotifier` in `lib/core/providers/providers.dart`
+(`:590-815`). `completeSale()` (`:771`) validates tendered ≥ total and the
+Halmashauri party names, then calls `recordSale`.
+
+**`recordSale` (`repositories.dart:362-465`)** — one transaction:
+1. `receiptNo` via `_nextReceiptNoFor` (`:272`)
+2. `kumbNo` via `_nextKumbNo` (`:469`) — reads + increments the single
+   `counters` row **inside** the transaction; a rollback rolls the counter
+   back
+3. `naRef = generateNaRef()`
+4. template frozen (`:412`), style frozen (`:413`)
+5. insert sale, sale items, audit log, save party names
+
+`paymentMethod` and `amountTenderedMinor` are **NOT NULL**. `customerId` is
+nullable. `voidSale` (`:501`) sets `status='voided'` and never deletes, so
+numbers are never reused.
+
+---
+
+## 6. Receipt rendering and style resolution
+
+Three renderers, same `Receipt` DTO (`lib/core/data/receipt.dart`):
+
+| Surface | File |
+|---|---|
+| Thermal ESC/POS | `lib/core/services/escpos_receipt.dart` — `buildEscPosReceipt` (`:42`), Halmashauri builder (`:136`) |
+| PDF (A4 / 58 / 80) | `lib/core/services/pdf_service.dart` — `_halmashauriContent` (`:246`) |
+| On-screen card | `lib/features/receipts/receipt_detail_screen.dart` — `HalmashauriReceiptCard` (`:472`) |
+
+**Style resolution is frozen-sale-only:** `receipt.dart:182`
+`ReceiptStyle.decode(sale.receiptStyleJson)`. There is deliberately no
+`?? business.receiptStyleJson` in any read path. The business style is read
+only by the editor and by `recordSale` when freezing. The editor is
+`lib/features/settings/receipt_style_screen.dart`.
+
+Default style: 38-char separator (capped 32 at 58 mm / 48 at 80 mm);
+`STAKABADHI YA MALIPO`; mono; no divider; slashed zero off; words off
+(English, brackets on); header block off.
+
+---
+
+## 7. Printing path
+
+`PrinterDriver` (`lib/core/services/printer_driver.dart`): `NormalPrinter`
+overrides `discoverPrinters`, `connect`, `printReceipt`, `testPrint`,
+`fontTestPrint` (font A + font B diagnostic). `FiscalPrinter` is a phase-2
+stub. `PosUniversalPrinterAdapter`
+(`lib/core/services/pos_printer_adapter.dart`) wraps the plugin.
+
+- Bluetooth Classic (SPP) only in-app; TCP 9100 exists in the plugin but is
+  not exposed; USB is plan-only (`usb-otg-printer-plan.md`).
+- **ESC/POS seam:** the hosted builder has no size API. `GS !`
+  (`1D 21 nn`) is appended via `b.raster([...])`, which in the plugin is
+  literally `_bytes.addAll(...)` — unwrapped, proven by
+  `test/receipt_style_render_test.dart`. Same seam is used for `ESC M`
+  (font B) and the pre-QR `GS ! 0` reset.
+- QR: `b.qrCode(payload)` — model 2, ECC M, module size 4 (fixed).
+- Thermal state: `PrinterNotifier` (`providers.dart:106`) is **in-memory
+  only**. No last-printer persistence, no auto-reconnect. Disconnected print:
+  `printReceipt` returns false, UI shows failure; the sale is already saved.
+- Paper width: `businesses.paperWidth` (default 80), used by the driver and
+  the PDF preview.
+
+---
+
+## 8. Providers (`lib/core/providers/providers.dart`)
+
+One file. Infrastructure providers (`databaseProvider`, repositories,
+`currentBusinessProvider`), theme/locale, auth, printer state machine,
+`productsSearchProvider`/`productsProvider`/`lowStockProductsProvider`,
+`dashboardStatsProvider` (`:463`), `reportsProvider` (`:524`),
+`SaleDraft`/`SaleNotifier` (`:590-815`), `receiptProvider`.
+
+---
+
+## 9. Test map (206 tests)
+
+| Area | File(s) |
+|---|---|
+| Style model / JSON / words | `test/receipt_style_test.dart` |
+| Frozen-style rule (v7) | `test/receipt_style_freeze_test.dart` |
+| Renderers, GS ! bytes, title, words, font test | `test/receipt_style_render_test.dart` |
+| Editor save/cancel/per-sale/reset | `test/receipt_style_editor_test.dart` |
+| Migrations v1→v7 | `test/migration_test.dart` |
+| Thermal receipt text / QR / barcode | `test/escpos_receipt_test.dart`, `test/halmashauri_receipt_test.dart` |
+| PDF / fonts | `test/pdf_receipt_test.dart`, `test/pdf_fonts_test.dart` |
+| Printer service/state | `test/printer_service_test.dart` |
+| Sale flow + nav + non-regression | `test/widget_test.dart`, `test/sell_overflow_test.dart`, `test/remove_demo_data_test.dart`, `test/settings_discount_test.dart`, `test/dashboard_currency_test.dart` |
+| Overflows | `test/onboarding_overflow_test.dart`, `test/printer_settings_overflow_test.dart` |
+
+Run: `flutter analyze` (0 issues) · `flutter test` (206).
+
+---
+
+## 10. Traps to remember
+
+- Never write `NULL` into `sales.receiptStyleJson`; never fall back to the
+  **live** business style at read time. History is frozen (v6→v7 lesson).
+- Counter generation and sale insert must stay in **one** transaction.
+- `paymentMethod` / `amountTenderedMinor` are NOT NULL.
+- Do not change AGP 9.3.1 / Kotlin 2.4.20 / Gradle 9.5.0 / Java 21 or the local
+  printer plugin build.
+- ARB → run `flutter gen-l10n` after every string change. Three dead keys
+  remain: `styleFontNote`, `styleSlashedZeroNote`, `styleThermalNote`
+  (unused in UI; scheduled for deletion).
+- No client-facing technical warnings in UI (standing rule).
+- `style` and `template` are frozen per sale; a business edit must never
+  alter a historical receipt.
