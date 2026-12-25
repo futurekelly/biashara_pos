@@ -452,14 +452,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       BusinessesCompanion(taxInclusive: drift.Value(v)),
                     ),
                   ),
-                SwitchListTile(
-                  title: Text(l10n.showSellerOnReceipt),
-                  subtitle: Text(l10n.showSellerOnReceiptHint),
-                  value: business.showSellerOnReceipt,
-                  onChanged: (v) => _save(
-                    BusinessesCompanion(showSellerOnReceipt: drift.Value(v)),
+                if (!isHal)
+                  SwitchListTile(
+                    title: Text(l10n.showSellerOnReceipt),
+                    subtitle: Text(l10n.showSellerOnReceiptHint),
+                    value: business.showSellerOnReceipt,
+                    onChanged: (v) => _save(
+                      BusinessesCompanion(showSellerOnReceipt: drift.Value(v)),
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -699,36 +700,45 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => context.push('/settings/backup'),
                 ),
-                ListTile(
-                  title: Text(l10n.loadDemoData),
-                  subtitle: Text(l10n.loadDemoDataHint),
-                  trailing: const Icon(Icons.science_outlined),
-                  onTap: () => _loadDemoData(l10n),
-                ),
-                // Remove demo data: only shown when demo-flagged rows exist.
-                // It deletes ONLY those rows — real records are never
-                // touched (AppDatabase.removeDemoData). This is how the old
-                // sample set is cleared from a device that kept it through
-                // the v1→v2 migration; a fresh install never needs it.
-                FutureBuilder<DemoDataCounts>(
-                  future: _demoCountsFuture,
-                  builder: (context, snapshot) {
-                    final counts = snapshot.data;
-                    if (counts == null || counts.total == 0) {
-                      return const SizedBox.shrink();
-                    }
-                    return ListTile(
-                      title: Text(l10n.removeDemoData),
-                      subtitle: Text(l10n.removeDemoDataHint),
-                      trailing: const Icon(Icons.delete_outline),
-                      onTap: () => _removeDemoData(l10n, counts),
-                    );
-                  },
-                ),
+                // Halmashauri hides the Reports tab, so reports/CSV stay
+                // reachable from here. Standard keeps its own Reports tab.
+                if (isHal)
+                  ListTile(
+                    title: Text(l10n.settingsReports),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push('/reports'),
+                  ),
+                if (!isHal) ...[
+                  ListTile(
+                    title: Text(l10n.loadDemoData),
+                    subtitle: Text(l10n.loadDemoDataHint),
+                    trailing: const Icon(Icons.science_outlined),
+                    onTap: () => _loadDemoData(l10n),
+                  ),
+                  // Remove demo data: only shown when demo-flagged rows exist.
+                  // It deletes ONLY those rows — real records are never
+                  // touched (AppDatabase.removeDemoData).
+                  FutureBuilder<DemoDataCounts>(
+                    future: _demoCountsFuture,
+                    builder: (context, snapshot) {
+                      final counts = snapshot.data;
+                      if (counts == null || counts.total == 0) {
+                        return const SizedBox.shrink();
+                      }
+                      return ListTile(
+                        title: Text(l10n.removeDemoData),
+                        subtitle: Text(l10n.removeDemoDataHint),
+                        trailing: const Icon(Icons.delete_outline),
+                        onTap: () => _removeDemoData(l10n, counts),
+                      );
+                    },
+                  ),
+                ],
               ],
             ),
           ),
-          SectionTitle(l10n.fiscalSection),
+          if (!isHal) ...[
+            SectionTitle(l10n.fiscalSection),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -776,6 +786,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
           ),
+          ],
           SectionTitle(l10n.aboutSection),
           Card(
             child: ListTile(

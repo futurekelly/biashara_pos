@@ -326,6 +326,69 @@ That is the intended repair, not a regression.
 **Open:** the real 58/80 mm printer run for `GS !`, the printer-font result,
 and the client's decision on the optional address/TIN block.
 
+### 2.10 Halmashauri Fast Mode — Phase 1+2 (24 December 2026, schema v8)
+
+Halmashauri businesses now get a smaller, faster app; standard businesses
+keep the full POS untouched.
+
+- **Central gate** `halmashauriModeProvider`; 3-tab shell (Items, Receipts,
+  Settings); `/sale` and `/receipt-success` redirect to `/home` **after** the
+  PIN gate. Reports tab hidden but reachable from Settings.
+- **Items home** (`features/halmashauri/halmashauri_home_screen.dart`): search,
+  price, print button, ⋮ edit/delete, + Register item; most-used first from
+  non-voided sales, alphabetical fallback; no stock counts. Deleting a product
+  with sales history is blocked (receipts are snapshots; the product is kept
+  so history stays meaningful).
+- **Verify & print** (`fast_print_screen.dart`): kiwango editable, idadi
+  stepper, kiasi computed + overridable (override stored as the line total;
+  JUMLA = sum of kiasi), Mpokea prefilled last-used (editable, mandatory),
+  Mlipaji blank with recent chips + search, optional “+ item”. No cart, no
+  method chips, no tendered/change: `recordSale` gets `paymentMethod: 'cash'`
+  and `tendered = total`. One `_busy` guard: a double-tap never creates two
+  sales; printing never creates a sale.
+- **Printer memory** (v8): last printer saved on a successful connect;
+  `printWithReconnect` auto-connects on print; missing/failed → sale saved,
+  snackbar, picker fallback. Sale is saved first, always.
+- **Settings trim** for Halmashauri: hides VAT/discount, seller-on-receipt,
+  fiscal card, demo data; adds Reports tile.
+- **Prefill rule updated openly:** Mpokea may prefill last-used; Mlipaji
+  always blank (`halmashauri_receipt_test.dart` updated).
+- **l10n:** dead keys `styleFontNote`, `styleSlashedZeroNote`,
+  `styleThermalNote` removed; 20 new EN/SW keys.
+- **Tests:** +17 Fast Mode tests (`test/fast_mode_test.dart`), v7→v8 migration
+  test, existing 206 kept green.
+
+**v9 is reserved for the receipt-designer layout freeze.**
+
+**Open:** Kelvin builds the APK and validates on the emulator before the
+client sees it; real-printer check of `GS !` and printer-font still pending.
+
+### 2.11 Fast Mode Phase 2.5 — live preview + draft style editor (25 December 2026)
+
+The verify sheet now shows a live receipt preview built from the current
+draft (rate, qty, amount, receiver, payer) and a **Receipt appearance** entry
+(opening the existing 14-section editor in draft mode).
+
+- Preview uses **placeholders** for receipt number / Kumb. Na. / Na. and a
+  **greyed QR**; it never reads the counter, so previewing cannot change
+  numbering. Card labelled “Preview — not a receipt” / “HAKIKI — si risiti”.
+- **Draft style editor**: edits a draft initialised from the business style;
+  Save returns the style to the verify sheet; Cancel discards. Nothing
+  persists except “this and future receipts”, which writes the business
+  default on editor Save.
+- **`recordSale(styleOverride:)`**: when supplied, that style is frozen on
+  the sale instead of the business style. Omitted = previous behaviour
+  exactly.
+- **Printer row** in the verify sheet: connected printer name or “No printer”,
+  tap → printer settings; test print uses the existing printer font test.
+  The after-the-fact snackbar fallback stays.
+- **Sticky Print button** in the bottom bar so it is always reachable.
+- Tests: 7 new Phase 2.5 tests (placeholders + counter untouched; live
+  preview; draft save; override frozen; use-as-default; printer row;
+  recordSale override). Fast Mode file: 24 tests.
+
+**Version:** 1.0.4+10. Schema stays v8.
+
 ---
 
 ## 3. Decisions locked in

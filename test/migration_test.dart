@@ -860,4 +860,21 @@ void main() {
     await db.close();
     await tmp.delete(recursive: true);
   });
+
+  test('v7 -> v8: printer-memory columns added, values stay NULL', () async {
+    final tmp = await Directory.systemTemp.createTemp('biashara-migrate-v8');
+    final db = await _openV4Db(tmp, [
+      "INSERT INTO businesses (name, business_type, paper_width, is_sample, setup_complete, created_at, updated_at) VALUES ('Duka la Juma', 'general', 80, 0, 1, ${DateTime.now().millisecondsSinceEpoch ~/ 1000}, ${DateTime.now().millisecondsSinceEpoch ~/ 1000})",
+    ]);
+    final business = await db.getBusiness();
+    expect(business!.lastPrinterName, isNull);
+    expect(business.lastPrinterAddress, isNull);
+    // The schema now accepts the saved printer.
+    await BusinessRepository(db).setLastPrinter('XP-80', 'AA:BB:CC:DD:EE:FF');
+    final saved = await db.getBusiness();
+    expect(saved!.lastPrinterName, 'XP-80');
+    expect(saved.lastPrinterAddress, 'AA:BB:CC:DD:EE:FF');
+    await db.close();
+    await tmp.delete(recursive: true);
+  });
 }

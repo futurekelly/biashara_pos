@@ -85,6 +85,11 @@ class Businesses extends Table {
   // This is style, never data: it cannot change Kumb. Na., Na., totals
   // or the QR payload.
   TextColumn get receiptStyleJson => text().nullable()();
+  // v8: the last printer that connected successfully, so Fast Mode can
+  // reconnect on Chapisha without a scan. NULL = none saved yet.
+  // (v9 will be the receipt-designer layout freeze.)
+  TextColumn get lastPrinterName => text().nullable()();
+  TextColumn get lastPrinterAddress => text().nullable()();
   BoolColumn get isSample => boolean().withDefault(const Constant(true))();
   BoolColumn get setupComplete => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt =>
@@ -308,7 +313,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -423,6 +428,14 @@ class AppDatabase extends _$AppDatabase {
               'WHERE receipt_style_json IS NULL',
               [ReceiptStyle.halmashauriDefault().encode()],
             );
+          }
+          // v7 -> v8 (Halmashauri Fast Mode): remember the last printer.
+          // Two ADD-only nullable columns; NULL means "no printer saved",
+          // and nothing is backfilled. The receipt-designer freeze will be
+          // v9, kept separate on purpose.
+          if (from < 8) {
+            await m.addColumn(businesses, businesses.lastPrinterName);
+            await m.addColumn(businesses, businesses.lastPrinterAddress);
           }
         },
       );

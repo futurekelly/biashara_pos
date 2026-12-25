@@ -5,6 +5,8 @@ import '../../features/auth/forgot_pin_screen.dart';
 import '../../features/auth/pin_screen.dart';
 import '../../features/auth/recovery_setup_screen.dart';
 import '../../features/dashboard/dashboard_screen.dart';
+import '../../features/halmashauri/fast_print_screen.dart';
+import '../../features/halmashauri/halmashauri_home_screen.dart';
 import '../../features/onboarding/create_pin_screen.dart';
 import '../../features/onboarding/loading_screen.dart';
 import '../../features/onboarding/register_screen.dart';
@@ -25,6 +27,7 @@ import '../../features/settings/printer_settings_screen.dart';
 import '../../features/settings/receipt_style_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/templates/templates_screen.dart';
+import '../data/halmashauri.dart';
 import '../providers/providers.dart';
 import '../widgets/app_shell.dart';
 
@@ -90,6 +93,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         return publicWhenLocked.contains(loc) ? null : '/pin';
       }
       if (business.pinEnabled && authed && loc == '/pin') return '/home';
+      // Halmashauri Fast Mode: the sale tab and the old success screen do
+      // not exist; /home is the bidhaa grid. This runs AFTER the PIN gate
+      // above, so the lock screen still wins on every protected route.
+      final hal = isHalmashauriBusiness(business);
+      if (hal && loc == '/sale') return '/home';
+      if (hal && loc == '/receipt-success') return '/home';
       return null;
     },
     routes: [
@@ -123,7 +132,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (c, s, child) =>
             AppShell(location: s.matchedLocation, child: child),
         routes: [
-          GoRoute(path: '/home', builder: (c, s) => const DashboardScreen()),
+          GoRoute(
+            path: '/home',
+            builder: (c, s) => isHalmashauriBusiness(
+              ref.read(currentBusinessProvider),
+            )
+                ? const HalmashauriHomeScreen()
+                : const DashboardScreen(),
+          ),
           GoRoute(path: '/sale', builder: (c, s) => const SaleScreen()),
           GoRoute(
             path: '/products',
@@ -148,6 +164,15 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/products/:id/edit',
         builder: (c, s) => ProductFormScreen(
           productId: int.parse(s.pathParameters['id']!),
+        ),
+      ),
+      // Halmashauri Fast Mode verify-and-print sheet. Full screen (outside
+      // the shell) so the bottom nav is hidden. The PIN gate above still
+      // protects it like any other protected route.
+      GoRoute(
+        path: '/fast-print/:productId',
+        builder: (c, s) => FastPrintScreen(
+          productId: int.parse(s.pathParameters['productId']!),
         ),
       ),
       GoRoute(

@@ -493,7 +493,8 @@ void main() {
     expect(sale.receivedBy, 'Juma Khamis');
     expect(sale.paidBy, 'Amina Juma');
     final draft = container.read(saleProvider);
-    expect(draft.receivedBy, '');
+    // Fast Mode: the receiver may prefill from the last-used name, but
+    // the payer always starts blank.
     expect(draft.paidBy, '');
     expect(draft.error, isNull);
   });

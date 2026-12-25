@@ -23,7 +23,9 @@ import 'package:material_ui/material_ui.dart';
 import 'widget_test.dart' show closeTestDb, testAppDb;
 
 Future<void> _goSettings(WidgetTester tester) async {
-  final context = tester.element(find.text('New sale'));
+  // Language-independent anchor: the shell's nav bar is present on every
+  // /home variant (dashboard for standard, bidhaa grid for Halmashauri).
+  final context = tester.element(find.byType(NavigationBar));
   GoRouter.of(context).go('/settings');
   await tester.pumpAndSettle();
 }

@@ -5,8 +5,8 @@
 ///
 /// - bug fixes / migrations only  → +build
 /// - new user-facing features     → minor
-const String appVersion = '1.0.1+8';
+const String appVersion = '1.0.4+10';
 
 /// The database schema this build expects; shown nowhere in the UI, but the
 /// pair lets a tester confirm which build is installed.
-const int appSchemaVersion = 7;
+const int appSchemaVersion = 8;

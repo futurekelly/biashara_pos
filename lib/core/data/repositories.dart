@@ -26,6 +26,16 @@ class BusinessRepository {
         .write(data.copyWith(updatedAt: Value(DateTime.now())));
   }
 
+  /// Remembers the last printer that connected, for Fast Mode reconnect.
+  Future<void> setLastPrinter(String name, String address) async {
+    await updateBusiness(
+      BusinessesCompanion(
+        lastPrinterName: Value(name),
+        lastPrinterAddress: Value(address),
+      ),
+    );
+  }
+
   Future<void> completeSetup({
     required String name,
     String? address,
@@ -148,8 +158,43 @@ class ProductRepository {
     );
   }
 
-  Future<void> deleteProduct(int id) async {
+  /// True when any recorded sale line points at this product.
+  Future<bool> hasSalesHistory(int id) async {
+    final row = await (db.selectOnly(db.saleItems)
+          ..addColumns([db.saleItems.id.count()])
+          ..where(db.saleItems.productId.equals(id)))
+        .getSingle();
+    return (row.read(db.saleItems.id.count()) ?? 0) > 0;
+  }
+
+  /// Deletes a product only when no sale line references it. Returns false
+  /// (without deleting) when the product has sales history: receipts are
+  /// snapshots, but hiding the product keeps the history meaningful and
+  /// avoids a dangling foreign key. Callers show a message on false.
+  Future<bool> deleteProduct(int id) async {
+    if (await hasSalesHistory(id)) return false;
     await (db.delete(db.products)..where((p) => p.id.equals(id))).go();
+    return true;
+  }
+
+  /// Number of times each product was sold in NON-voided sales. Used by
+  /// Halmashauri Fast Mode to put the most-used items first (in memory,
+  /// no schema change).
+  Stream<Map<int, int>> watchUsageCounts() {
+    final query = db.customSelect(
+      'SELECT si.product_id AS pid, COUNT(*) AS c '
+      'FROM sale_items si JOIN sales s ON s.id = si.sale_id '
+      "WHERE si.product_id IS NOT NULL AND s.status <> 'voided' "
+      'GROUP BY si.product_id',
+      readsFrom: {db.saleItems, db.sales},
+    );
+    return query.watch().map((rows) {
+      final counts = <int, int>{};
+      for (final row in rows) {
+        counts[row.read<int>('pid')] = row.read<int>('c');
+      }
+      return counts;
+    });
   }
 }
 
@@ -236,11 +281,18 @@ class SaleLineInput {
   final int qty;
   final int unitPriceMinor;
 
+  /// Optional explicit line total (Fast Mode's editable "kiasi"). When set
+  /// it is stored AS the line total, so the receipt prints the rate and the
+  /// overridden amount exactly as the cashier typed them, and JUMLA is the
+  /// sum of these totals. Null keeps the normal qty × price rule.
+  final int? lineTotalOverrideMinor;
+
   const SaleLineInput({
     required this.productId,
     required this.name,
     required this.qty,
     required this.unitPriceMinor,
+    this.lineTotalOverrideMinor,
   });
 }
 
@@ -341,6 +393,39 @@ class SaleRepository {
     );
   }
 
+  /// The Mpokea Fedha name used on the most recent non-voided sale, or
+  /// null when none exists. Fast Mode prefills the receiver with this (a
+  /// deliberate Stage-2 rule relaxation — the payer is never prefilled).
+  Future<String?> lastReceiver() async {
+    final rows = await db.customSelect(
+      'SELECT received_by FROM sales '
+      "WHERE received_by IS NOT NULL AND TRIM(received_by) <> '' "
+      "AND status <> 'voided' "
+      'ORDER BY date DESC, id DESC LIMIT 1',
+      readsFrom: {db.sales},
+    ).get();
+    if (rows.isEmpty) return null;
+    final name = rows.first.readNullable<String>('received_by');
+    return (name == null || name.trim().isEmpty) ? null : name.trim();
+  }
+
+  /// Today's collected total: sum of today's NON-voided sales.
+  Stream<Money> watchTodaysCollected() {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day);
+    final end = start.add(const Duration(days: 1));
+    final query = db.select(db.sales)
+      ..where(
+        (s) =>
+            s.date.isBiggerOrEqualValue(start) &
+            s.date.isSmallerThanValue(end) &
+            s.status.isNotValue('voided'),
+      );
+    return query.watch().map(
+          (rows) => Money(rows.fold<int>(0, (sum, s) => sum + s.totalMinor)),
+        );
+  }
+
   Future<List<SaleItem>> itemsForSale(int saleId) async {
     return (db.select(db.saleItems)
           ..where((i) => i.saleId.equals(saleId)))
@@ -371,6 +456,7 @@ class SaleRepository {
     required Money tendered,
     String? receivedBy,
     String? paidBy,
+    String? styleOverride,
   }) async {
     final now = DateTime.now();
     return db.transaction(() async {
@@ -387,7 +473,12 @@ class SaleRepository {
       // but the value must be non-NULL: NULL means "fall back to the
       // business style", which would let a later business edit rewrite
       // this receipt (the v3 -> v4 template bug).
-      final styleJson = business?.receiptStyleJson ??
+      //
+      // Phase 2.5: [styleOverride] is a style edited in the verify sheet
+      // for THIS sale only. When supplied it is frozen instead of the
+      // business style; null keeps the previous behaviour exactly.
+      final styleJson = styleOverride ??
+          business?.receiptStyleJson ??
           ReceiptStyle.halmashauriDefault().encode();
       final saleId = await db.into(db.sales).insert(
             SalesCompanion.insert(
@@ -426,7 +517,8 @@ class SaleRepository {
                 name: line.name,
                 qty: line.qty,
                 unitPriceMinor: line.unitPriceMinor,
-                lineTotalMinor: line.qty * line.unitPriceMinor,
+                lineTotalMinor:
+                    line.lineTotalOverrideMinor ?? line.qty * line.unitPriceMinor,
               ),
             );
         if (line.productId != null) {
@@ -604,6 +696,24 @@ class PaymentPartyRepository {
             (t) => t.role.equals(role) & t.name.like('%$q%'),
           )
           ..orderBy([(t) => OrderingTerm(expression: t.name)])
+          ..limit(limit))
+        .get();
+    return rows.map((r) => r.name).toList();
+  }
+
+  /// Most recently saved names for [role], newest first — Fast Mode shows
+  /// these as tap chips (recent payers). Distinct because (role, name) is
+  /// unique.
+  Future<List<String>> recent({required String role, int limit = 6}) async {
+    final rows = await (db.select(db.paymentParties)
+          ..where((t) => t.role.equals(role))
+          ..orderBy([
+            (t) => OrderingTerm(
+                  expression: t.createdAt,
+                  mode: OrderingMode.desc,
+                ),
+            (t) => OrderingTerm(expression: t.id, mode: OrderingMode.desc),
+          ])
           ..limit(limit))
         .get();
     return rows.map((r) => r.name).toList();

@@ -1664,12 +1664,6 @@ abstract class AppLocalizations {
   /// **'Sans'**
   String get styleFontSans;
 
-  /// No description provided for @styleFontNote.
-  ///
-  /// In en, this message translates to:
-  /// **'PDF and on-screen only. The thermal printer uses its built-in font.'**
-  String get styleFontNote;
-
   /// No description provided for @styleSize.
   ///
   /// In en, this message translates to:
@@ -1759,12 +1753,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Slashed zero'**
   String get styleSlashedZero;
-
-  /// No description provided for @styleSlashedZeroNote.
-  ///
-  /// In en, this message translates to:
-  /// **'PDF and on-screen only; the thermal printer cannot draw it.'**
-  String get styleSlashedZeroNote;
 
   /// No description provided for @styleAmountInWords.
   ///
@@ -1861,12 +1849,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'MWISHO footer'**
   String get styleSectionFooter;
-
-  /// No description provided for @styleThermalNote.
-  ///
-  /// In en, this message translates to:
-  /// **'Font and slashed zero apply to the PDF and this preview. Thermal printing uses the printer\'s built-in font.'**
-  String get styleThermalNote;
 
   /// No description provided for @styleGroupLayout.
   ///
@@ -2041,6 +2023,156 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Font test failed. Check the printer connection.'**
   String get fontTestFailed;
+
+  /// No description provided for @fastItemsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Items'**
+  String get fastItemsTitle;
+
+  /// No description provided for @fastRegisterItem.
+  ///
+  /// In en, this message translates to:
+  /// **'Register item'**
+  String get fastRegisterItem;
+
+  /// No description provided for @fastVerifyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify and print'**
+  String get fastVerifyTitle;
+
+  /// No description provided for @fastPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'Rate (TSh)'**
+  String get fastPrice;
+
+  /// No description provided for @fastQty.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantity'**
+  String get fastQty;
+
+  /// No description provided for @fastAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount'**
+  String get fastAmount;
+
+  /// No description provided for @fastOverrideAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Change amount'**
+  String get fastOverrideAmount;
+
+  /// No description provided for @fastReceiver.
+  ///
+  /// In en, this message translates to:
+  /// **'Received by (Mpokea Fedha)'**
+  String get fastReceiver;
+
+  /// No description provided for @fastPayer.
+  ///
+  /// In en, this message translates to:
+  /// **'Paid by (Mlipaji)'**
+  String get fastPayer;
+
+  /// No description provided for @fastRecentNames.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent names'**
+  String get fastRecentNames;
+
+  /// No description provided for @fastAddAnother.
+  ///
+  /// In en, this message translates to:
+  /// **'Add another item'**
+  String get fastAddAnother;
+
+  /// No description provided for @fastPrintButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Print receipt'**
+  String get fastPrintButton;
+
+  /// No description provided for @fastConnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting to printer…'**
+  String get fastConnecting;
+
+  /// No description provided for @fastPrinterMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Printer not available. Choose a printer.'**
+  String get fastPrinterMissing;
+
+  /// No description provided for @fastChoosePrinter.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose printer'**
+  String get fastChoosePrinter;
+
+  /// No description provided for @fastPrinted.
+  ///
+  /// In en, this message translates to:
+  /// **'Receipt printed'**
+  String get fastPrinted;
+
+  /// No description provided for @fastSavedNotPrinted.
+  ///
+  /// In en, this message translates to:
+  /// **'Receipt saved. Reprint from Receipts.'**
+  String get fastSavedNotPrinted;
+
+  /// No description provided for @fastTodayTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Today: {total}'**
+  String fastTodayTotal(String total);
+
+  /// No description provided for @fastDeleteBlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'This item has sales history and cannot be deleted.'**
+  String get fastDeleteBlocked;
+
+  /// No description provided for @settingsReports.
+  ///
+  /// In en, this message translates to:
+  /// **'Reports'**
+  String get settingsReports;
+
+  /// No description provided for @fastPreviewLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview — not a receipt'**
+  String get fastPreviewLabel;
+
+  /// No description provided for @fastStyleButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Receipt appearance'**
+  String get fastStyleButton;
+
+  /// No description provided for @fastNoPrinter.
+  ///
+  /// In en, this message translates to:
+  /// **'No printer'**
+  String get fastNoPrinter;
+
+  /// No description provided for @fastPrinter.
+  ///
+  /// In en, this message translates to:
+  /// **'Printer'**
+  String get fastPrinter;
+
+  /// No description provided for @fastPreviewPlaceholder.
+  ///
+  /// In en, this message translates to:
+  /// **'PREVIEW'**
+  String get fastPreviewPlaceholder;
 
   /// No description provided for @onboardingNext.
   ///

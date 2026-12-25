@@ -19,12 +19,19 @@ Future<void> main() async {
 }
 
 /// Builds the app with an explicit database + business so tests can pass an
-/// in-memory database and a pre-seeded business.
-Widget buildApp({required AppDatabase db, required Business? business}) {
+/// in-memory database and a pre-seeded business. [extraOverrides] lets a
+/// test replace a service (e.g. the printer driver) without touching the
+/// production wiring.
+Widget buildApp({
+  required AppDatabase db,
+  required Business? business,
+  List<Override> extraOverrides = const [],
+}) {
   return ProviderScope(
     overrides: [
       databaseProvider.overrideWithValue(db),
       currentBusinessProvider.overrideWith((ref) => business),
+      ...extraOverrides,
     ],
     child: const BiasharaPosApp(),
   );

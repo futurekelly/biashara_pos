@@ -816,10 +816,6 @@ class AppLocalizationsSw extends AppLocalizations {
   String get styleFontSans => 'Sans';
 
   @override
-  String get styleFontNote =>
-      'PDF na skrini pekee. Kichapishi cha joto hutumia fonti yake ya ndani.';
-
-  @override
   String get styleSize => 'Ukubwa';
 
   @override
@@ -863,10 +859,6 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get styleSlashedZero => 'Sifuri iliyokatwa';
-
-  @override
-  String get styleSlashedZeroNote =>
-      'PDF na skrini pekee; kichapishi cha joto hakiwezi kuichora.';
 
   @override
   String get styleAmountInWords => 'Kiasi kwa maneno';
@@ -915,10 +907,6 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get styleSectionFooter => 'Kumbukumbu ya MWISHO';
-
-  @override
-  String get styleThermalNote =>
-      'Fonti na sifuri iliyokatwa hutumika kwenye PDF na hakiki hii. Uchapishaji wa joto hutumia fonti ya ndani ya kichapishi.';
 
   @override
   String get styleGroupLayout => 'Mistari';
@@ -1012,6 +1000,86 @@ class AppLocalizationsSw extends AppLocalizations {
   @override
   String get fontTestFailed =>
       'Jaribio la fonti limeshindwa. Angalia muunganisho wa kichapishi.';
+
+  @override
+  String get fastItemsTitle => 'Bidhaa';
+
+  @override
+  String get fastRegisterItem => 'Sajili bidhaa';
+
+  @override
+  String get fastVerifyTitle => 'Hakiki na chapisha';
+
+  @override
+  String get fastPrice => 'Kiwango (TSh)';
+
+  @override
+  String get fastQty => 'Idadi';
+
+  @override
+  String get fastAmount => 'Kiasi';
+
+  @override
+  String get fastOverrideAmount => 'Badilisha kiasi';
+
+  @override
+  String get fastReceiver => 'Mpokea Fedha';
+
+  @override
+  String get fastPayer => 'Mlipaji';
+
+  @override
+  String get fastRecentNames => 'Majina ya hivi karibuni';
+
+  @override
+  String get fastAddAnother => 'Ongeza bidhaa nyingine';
+
+  @override
+  String get fastPrintButton => 'Chapisha risiti';
+
+  @override
+  String get fastConnecting => 'Inaunganisha kichapishi…';
+
+  @override
+  String get fastPrinterMissing =>
+      'Kichapishi hakipatikani. Chagua kichapishi.';
+
+  @override
+  String get fastChoosePrinter => 'Chagua kichapishi';
+
+  @override
+  String get fastPrinted => 'Risiti imechapishwa';
+
+  @override
+  String get fastSavedNotPrinted =>
+      'Risiti imehifadhiwa. Ichapishe tena kwenye Risiti.';
+
+  @override
+  String fastTodayTotal(String total) {
+    return 'Leo: $total';
+  }
+
+  @override
+  String get fastDeleteBlocked =>
+      'Bidhaa hii ina historia ya mauzo na haiwezi kufutwa.';
+
+  @override
+  String get settingsReports => 'Ripoti';
+
+  @override
+  String get fastPreviewLabel => 'HAKIKI — si risiti';
+
+  @override
+  String get fastStyleButton => 'Muonekano wa risiti';
+
+  @override
+  String get fastNoPrinter => 'Hakuna kichapishi';
+
+  @override
+  String get fastPrinter => 'Kichapishi';
+
+  @override
+  String get fastPreviewPlaceholder => 'HAKIKI';
 
   @override
   String get onboardingNext => 'Endelea';

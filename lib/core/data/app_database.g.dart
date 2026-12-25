@@ -401,6 +401,28 @@ class $BusinessesTable extends Businesses
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _lastPrinterNameMeta = const VerificationMeta(
+    'lastPrinterName',
+  );
+  @override
+  late final GeneratedColumn<String> lastPrinterName = GeneratedColumn<String>(
+    'last_printer_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastPrinterAddressMeta =
+      const VerificationMeta('lastPrinterAddress');
+  @override
+  late final GeneratedColumn<String> lastPrinterAddress =
+      GeneratedColumn<String>(
+        'last_printer_address',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _isSampleMeta = const VerificationMeta(
     'isSample',
   );
@@ -490,6 +512,8 @@ class $BusinessesTable extends Businesses
     discountValue,
     receiptTemplate,
     receiptStyleJson,
+    lastPrinterName,
+    lastPrinterAddress,
     isSample,
     setupComplete,
     createdAt,
@@ -755,6 +779,24 @@ class $BusinessesTable extends Businesses
         ),
       );
     }
+    if (data.containsKey('last_printer_name')) {
+      context.handle(
+        _lastPrinterNameMeta,
+        lastPrinterName.isAcceptableOrUnknown(
+          data['last_printer_name']!,
+          _lastPrinterNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_printer_address')) {
+      context.handle(
+        _lastPrinterAddressMeta,
+        lastPrinterAddress.isAcceptableOrUnknown(
+          data['last_printer_address']!,
+          _lastPrinterAddressMeta,
+        ),
+      );
+    }
     if (data.containsKey('is_sample')) {
       context.handle(
         _isSampleMeta,
@@ -923,6 +965,14 @@ class $BusinessesTable extends Businesses
         DriftSqlType.string,
         data['${effectivePrefix}receipt_style_json'],
       ),
+      lastPrinterName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_printer_name'],
+      ),
+      lastPrinterAddress: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_printer_address'],
+      ),
       isSample: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}is_sample'],
@@ -982,6 +1032,8 @@ class Business extends DataClass implements Insertable<Business> {
   final int discountValue;
   final String? receiptTemplate;
   final String? receiptStyleJson;
+  final String? lastPrinterName;
+  final String? lastPrinterAddress;
   final bool isSample;
   final bool setupComplete;
   final DateTime createdAt;
@@ -1020,6 +1072,8 @@ class Business extends DataClass implements Insertable<Business> {
     required this.discountValue,
     this.receiptTemplate,
     this.receiptStyleJson,
+    this.lastPrinterName,
+    this.lastPrinterAddress,
     required this.isSample,
     required this.setupComplete,
     required this.createdAt,
@@ -1087,6 +1141,12 @@ class Business extends DataClass implements Insertable<Business> {
     if (!nullToAbsent || receiptStyleJson != null) {
       map['receipt_style_json'] = Variable<String>(receiptStyleJson);
     }
+    if (!nullToAbsent || lastPrinterName != null) {
+      map['last_printer_name'] = Variable<String>(lastPrinterName);
+    }
+    if (!nullToAbsent || lastPrinterAddress != null) {
+      map['last_printer_address'] = Variable<String>(lastPrinterAddress);
+    }
     map['is_sample'] = Variable<bool>(isSample);
     map['setup_complete'] = Variable<bool>(setupComplete);
     map['created_at'] = Variable<DateTime>(createdAt);
@@ -1153,6 +1213,12 @@ class Business extends DataClass implements Insertable<Business> {
       receiptStyleJson: receiptStyleJson == null && nullToAbsent
           ? const Value.absent()
           : Value(receiptStyleJson),
+      lastPrinterName: lastPrinterName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastPrinterName),
+      lastPrinterAddress: lastPrinterAddress == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastPrinterAddress),
       isSample: Value(isSample),
       setupComplete: Value(setupComplete),
       createdAt: Value(createdAt),
@@ -1203,6 +1269,10 @@ class Business extends DataClass implements Insertable<Business> {
       discountValue: serializer.fromJson<int>(json['discountValue']),
       receiptTemplate: serializer.fromJson<String?>(json['receiptTemplate']),
       receiptStyleJson: serializer.fromJson<String?>(json['receiptStyleJson']),
+      lastPrinterName: serializer.fromJson<String?>(json['lastPrinterName']),
+      lastPrinterAddress: serializer.fromJson<String?>(
+        json['lastPrinterAddress'],
+      ),
       isSample: serializer.fromJson<bool>(json['isSample']),
       setupComplete: serializer.fromJson<bool>(json['setupComplete']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
@@ -1246,6 +1316,8 @@ class Business extends DataClass implements Insertable<Business> {
       'discountValue': serializer.toJson<int>(discountValue),
       'receiptTemplate': serializer.toJson<String?>(receiptTemplate),
       'receiptStyleJson': serializer.toJson<String?>(receiptStyleJson),
+      'lastPrinterName': serializer.toJson<String?>(lastPrinterName),
+      'lastPrinterAddress': serializer.toJson<String?>(lastPrinterAddress),
       'isSample': serializer.toJson<bool>(isSample),
       'setupComplete': serializer.toJson<bool>(setupComplete),
       'createdAt': serializer.toJson<DateTime>(createdAt),
@@ -1287,6 +1359,8 @@ class Business extends DataClass implements Insertable<Business> {
     int? discountValue,
     Value<String?> receiptTemplate = const Value.absent(),
     Value<String?> receiptStyleJson = const Value.absent(),
+    Value<String?> lastPrinterName = const Value.absent(),
+    Value<String?> lastPrinterAddress = const Value.absent(),
     bool? isSample,
     bool? setupComplete,
     DateTime? createdAt,
@@ -1335,6 +1409,12 @@ class Business extends DataClass implements Insertable<Business> {
     receiptStyleJson: receiptStyleJson.present
         ? receiptStyleJson.value
         : this.receiptStyleJson,
+    lastPrinterName: lastPrinterName.present
+        ? lastPrinterName.value
+        : this.lastPrinterName,
+    lastPrinterAddress: lastPrinterAddress.present
+        ? lastPrinterAddress.value
+        : this.lastPrinterAddress,
     isSample: isSample ?? this.isSample,
     setupComplete: setupComplete ?? this.setupComplete,
     createdAt: createdAt ?? this.createdAt,
@@ -1415,6 +1495,12 @@ class Business extends DataClass implements Insertable<Business> {
       receiptStyleJson: data.receiptStyleJson.present
           ? data.receiptStyleJson.value
           : this.receiptStyleJson,
+      lastPrinterName: data.lastPrinterName.present
+          ? data.lastPrinterName.value
+          : this.lastPrinterName,
+      lastPrinterAddress: data.lastPrinterAddress.present
+          ? data.lastPrinterAddress.value
+          : this.lastPrinterAddress,
       isSample: data.isSample.present ? data.isSample.value : this.isSample,
       setupComplete: data.setupComplete.present
           ? data.setupComplete.value
@@ -1460,6 +1546,8 @@ class Business extends DataClass implements Insertable<Business> {
           ..write('discountValue: $discountValue, ')
           ..write('receiptTemplate: $receiptTemplate, ')
           ..write('receiptStyleJson: $receiptStyleJson, ')
+          ..write('lastPrinterName: $lastPrinterName, ')
+          ..write('lastPrinterAddress: $lastPrinterAddress, ')
           ..write('isSample: $isSample, ')
           ..write('setupComplete: $setupComplete, ')
           ..write('createdAt: $createdAt, ')
@@ -1503,6 +1591,8 @@ class Business extends DataClass implements Insertable<Business> {
     discountValue,
     receiptTemplate,
     receiptStyleJson,
+    lastPrinterName,
+    lastPrinterAddress,
     isSample,
     setupComplete,
     createdAt,
@@ -1545,6 +1635,8 @@ class Business extends DataClass implements Insertable<Business> {
           other.discountValue == this.discountValue &&
           other.receiptTemplate == this.receiptTemplate &&
           other.receiptStyleJson == this.receiptStyleJson &&
+          other.lastPrinterName == this.lastPrinterName &&
+          other.lastPrinterAddress == this.lastPrinterAddress &&
           other.isSample == this.isSample &&
           other.setupComplete == this.setupComplete &&
           other.createdAt == this.createdAt &&
@@ -1585,6 +1677,8 @@ class BusinessesCompanion extends UpdateCompanion<Business> {
   final Value<int> discountValue;
   final Value<String?> receiptTemplate;
   final Value<String?> receiptStyleJson;
+  final Value<String?> lastPrinterName;
+  final Value<String?> lastPrinterAddress;
   final Value<bool> isSample;
   final Value<bool> setupComplete;
   final Value<DateTime> createdAt;
@@ -1623,6 +1717,8 @@ class BusinessesCompanion extends UpdateCompanion<Business> {
     this.discountValue = const Value.absent(),
     this.receiptTemplate = const Value.absent(),
     this.receiptStyleJson = const Value.absent(),
+    this.lastPrinterName = const Value.absent(),
+    this.lastPrinterAddress = const Value.absent(),
     this.isSample = const Value.absent(),
     this.setupComplete = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -1662,6 +1758,8 @@ class BusinessesCompanion extends UpdateCompanion<Business> {
     this.discountValue = const Value.absent(),
     this.receiptTemplate = const Value.absent(),
     this.receiptStyleJson = const Value.absent(),
+    this.lastPrinterName = const Value.absent(),
+    this.lastPrinterAddress = const Value.absent(),
     this.isSample = const Value.absent(),
     this.setupComplete = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -1701,6 +1799,8 @@ class BusinessesCompanion extends UpdateCompanion<Business> {
     Expression<int>? discountValue,
     Expression<String>? receiptTemplate,
     Expression<String>? receiptStyleJson,
+    Expression<String>? lastPrinterName,
+    Expression<String>? lastPrinterAddress,
     Expression<bool>? isSample,
     Expression<bool>? setupComplete,
     Expression<DateTime>? createdAt,
@@ -1743,6 +1843,9 @@ class BusinessesCompanion extends UpdateCompanion<Business> {
       if (discountValue != null) 'discount_value': discountValue,
       if (receiptTemplate != null) 'receipt_template': receiptTemplate,
       if (receiptStyleJson != null) 'receipt_style_json': receiptStyleJson,
+      if (lastPrinterName != null) 'last_printer_name': lastPrinterName,
+      if (lastPrinterAddress != null)
+        'last_printer_address': lastPrinterAddress,
       if (isSample != null) 'is_sample': isSample,
       if (setupComplete != null) 'setup_complete': setupComplete,
       if (createdAt != null) 'created_at': createdAt,
@@ -1784,6 +1887,8 @@ class BusinessesCompanion extends UpdateCompanion<Business> {
     Value<int>? discountValue,
     Value<String?>? receiptTemplate,
     Value<String?>? receiptStyleJson,
+    Value<String?>? lastPrinterName,
+    Value<String?>? lastPrinterAddress,
     Value<bool>? isSample,
     Value<bool>? setupComplete,
     Value<DateTime>? createdAt,
@@ -1823,6 +1928,8 @@ class BusinessesCompanion extends UpdateCompanion<Business> {
       discountValue: discountValue ?? this.discountValue,
       receiptTemplate: receiptTemplate ?? this.receiptTemplate,
       receiptStyleJson: receiptStyleJson ?? this.receiptStyleJson,
+      lastPrinterName: lastPrinterName ?? this.lastPrinterName,
+      lastPrinterAddress: lastPrinterAddress ?? this.lastPrinterAddress,
       isSample: isSample ?? this.isSample,
       setupComplete: setupComplete ?? this.setupComplete,
       createdAt: createdAt ?? this.createdAt,
@@ -1932,6 +2039,12 @@ class BusinessesCompanion extends UpdateCompanion<Business> {
     if (receiptStyleJson.present) {
       map['receipt_style_json'] = Variable<String>(receiptStyleJson.value);
     }
+    if (lastPrinterName.present) {
+      map['last_printer_name'] = Variable<String>(lastPrinterName.value);
+    }
+    if (lastPrinterAddress.present) {
+      map['last_printer_address'] = Variable<String>(lastPrinterAddress.value);
+    }
     if (isSample.present) {
       map['is_sample'] = Variable<bool>(isSample.value);
     }
@@ -1983,6 +2096,8 @@ class BusinessesCompanion extends UpdateCompanion<Business> {
           ..write('discountValue: $discountValue, ')
           ..write('receiptTemplate: $receiptTemplate, ')
           ..write('receiptStyleJson: $receiptStyleJson, ')
+          ..write('lastPrinterName: $lastPrinterName, ')
+          ..write('lastPrinterAddress: $lastPrinterAddress, ')
           ..write('isSample: $isSample, ')
           ..write('setupComplete: $setupComplete, ')
           ..write('createdAt: $createdAt, ')
@@ -7183,6 +7298,8 @@ typedef $$BusinessesTableCreateCompanionBuilder =
       Value<int> discountValue,
       Value<String?> receiptTemplate,
       Value<String?> receiptStyleJson,
+      Value<String?> lastPrinterName,
+      Value<String?> lastPrinterAddress,
       Value<bool> isSample,
       Value<bool> setupComplete,
       Value<DateTime> createdAt,
@@ -7223,6 +7340,8 @@ typedef $$BusinessesTableUpdateCompanionBuilder =
       Value<int> discountValue,
       Value<String?> receiptTemplate,
       Value<String?> receiptStyleJson,
+      Value<String?> lastPrinterName,
+      Value<String?> lastPrinterAddress,
       Value<bool> isSample,
       Value<bool> setupComplete,
       Value<DateTime> createdAt,
@@ -7400,6 +7519,16 @@ class $$BusinessesTableFilterComposer
 
   ColumnFilters<String> get receiptStyleJson => $composableBuilder(
     column: $table.receiptStyleJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastPrinterName => $composableBuilder(
+    column: $table.lastPrinterName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastPrinterAddress => $composableBuilder(
+    column: $table.lastPrinterAddress,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7598,6 +7727,16 @@ class $$BusinessesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get lastPrinterName => $composableBuilder(
+    column: $table.lastPrinterName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastPrinterAddress => $composableBuilder(
+    column: $table.lastPrinterAddress,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get isSample => $composableBuilder(
     column: $table.isSample,
     builder: (column) => ColumnOrderings(column),
@@ -7767,6 +7906,16 @@ class $$BusinessesTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get lastPrinterName => $composableBuilder(
+    column: $table.lastPrinterName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastPrinterAddress => $composableBuilder(
+    column: $table.lastPrinterAddress,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<bool> get isSample =>
       $composableBuilder(column: $table.isSample, builder: (column) => column);
 
@@ -7843,6 +7992,8 @@ class $$BusinessesTableTableManager
                 Value<int> discountValue = const Value.absent(),
                 Value<String?> receiptTemplate = const Value.absent(),
                 Value<String?> receiptStyleJson = const Value.absent(),
+                Value<String?> lastPrinterName = const Value.absent(),
+                Value<String?> lastPrinterAddress = const Value.absent(),
                 Value<bool> isSample = const Value.absent(),
                 Value<bool> setupComplete = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -7881,6 +8032,8 @@ class $$BusinessesTableTableManager
                 discountValue: discountValue,
                 receiptTemplate: receiptTemplate,
                 receiptStyleJson: receiptStyleJson,
+                lastPrinterName: lastPrinterName,
+                lastPrinterAddress: lastPrinterAddress,
                 isSample: isSample,
                 setupComplete: setupComplete,
                 createdAt: createdAt,
@@ -7921,6 +8074,8 @@ class $$BusinessesTableTableManager
                 Value<int> discountValue = const Value.absent(),
                 Value<String?> receiptTemplate = const Value.absent(),
                 Value<String?> receiptStyleJson = const Value.absent(),
+                Value<String?> lastPrinterName = const Value.absent(),
+                Value<String?> lastPrinterAddress = const Value.absent(),
                 Value<bool> isSample = const Value.absent(),
                 Value<bool> setupComplete = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -7959,6 +8114,8 @@ class $$BusinessesTableTableManager
                 discountValue: discountValue,
                 receiptTemplate: receiptTemplate,
                 receiptStyleJson: receiptStyleJson,
+                lastPrinterName: lastPrinterName,
+                lastPrinterAddress: lastPrinterAddress,
                 isSample: isSample,
                 setupComplete: setupComplete,
                 createdAt: createdAt,

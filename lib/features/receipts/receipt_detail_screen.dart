@@ -472,7 +472,15 @@ class _ReceiptBody extends StatelessWidget {
 class HalmashauriReceiptCard extends StatelessWidget {
   final Receipt receipt;
 
-  const HalmashauriReceiptCard({required this.receipt, super.key});
+  /// True for a pre-sale preview: the QR is greyed so it can never be
+  /// mistaken for a real, scannable receipt.
+  final bool preview;
+
+  const HalmashauriReceiptCard({
+    required this.receipt,
+    this.preview = false,
+    super.key,
+  });
 
   /// Maps a section style to Flutter text metrics. The card is a preview
   /// of the printed page, so the style is applied here too — otherwise
@@ -722,15 +730,18 @@ class HalmashauriReceiptCard extends StatelessWidget {
             const SizedBox(height: 8),
             Align(
               alignment: _alignment(style.qr),
-              child: BarcodeWidget(
-                barcode: Barcode.qrCode(),
-                data: receipt.qrPayload,
-                width: 144,
-                height: 144,
-                color: Colors.black,
-                style: const TextStyle(
-                  fontSize: 12,
+              child: Opacity(
+                opacity: preview ? 0.25 : 1.0,
+                child: BarcodeWidget(
+                  barcode: Barcode.qrCode(),
+                  data: receipt.qrPayload,
+                  width: 144,
+                  height: 144,
                   color: Colors.black,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Colors.black,
+                  ),
                 ),
               ),
             ),

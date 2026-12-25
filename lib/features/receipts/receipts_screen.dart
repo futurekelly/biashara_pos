@@ -36,6 +36,34 @@ class _ReceiptsScreenState extends ConsumerState<ReceiptsScreen> {
       appBar: AppBar(title: Text(l10n.receiptsTitle)),
       body: Column(
         children: [
+          if (ref.watch(halmashauriModeProvider))
+            Builder(
+              builder: (context) {
+                final today = ref.watch(todaysCollectedProvider);
+                final total = today.valueOrNull;
+                if (total == null) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.payments_outlined),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              l10n.fastTodayTotal(total.formatPlain()),
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
           SizedBox(
             height: 48,
             child: ListView(
@@ -60,7 +88,9 @@ class _ReceiptsScreenState extends ConsumerState<ReceiptsScreen> {
                       title: l10n.emptyReceiptsTitle,
                       hint: l10n.emptyReceiptsHint,
                       actionLabel: l10n.startSelling,
-                      onAction: () => context.go('/sale'),
+                      onAction: () => context.go(
+                        ref.read(halmashauriModeProvider) ? '/home' : '/sale',
+                      ),
                     )
                   : ListView.builder(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),

@@ -246,8 +246,16 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       ),
     );
     if (confirm == true && _loaded != null) {
-      await ref.read(productRepositoryProvider).deleteProduct(_loaded!.id);
-      if (mounted) context.pop();
+      final deleted =
+          await ref.read(productRepositoryProvider).deleteProduct(_loaded!.id);
+      if (!mounted) return;
+      if (!deleted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.fastDeleteBlocked)),
+        );
+        return;
+      }
+      context.pop();
     }
   }
 
@@ -255,6 +263,10 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final categories = ref.watch(categoriesProvider);
+    // Halmashauri Fast Mode: a bidhaa is name + price. Stock, cost price
+    // and low-stock alert are shop concepts and are hidden; the columns
+    // keep their defaults so nothing downstream changes.
+    final isHal = ref.watch(halmashauriModeProvider);
     if (_loading) {
       return Scaffold(
         appBar: AppBar(title: Text(l10n.addProduct)),
@@ -311,7 +323,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                   v == null || v.trim().isEmpty ? l10n.required : null,
             ),
             const SizedBox(height: 12),
-            if (!_isService)
+            if (!_isService && !isHal)
               TextFormField(
                 controller: _cost,
                 decoration: InputDecoration(labelText: l10n.costPrice),
@@ -328,7 +340,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
               ),
               const SizedBox(height: 12),
             ],
-            if (!_isService) ...[
+            if (!_isService && !isHal) ...[
               const SizedBox(height: 12),
               Row(
                 children: [

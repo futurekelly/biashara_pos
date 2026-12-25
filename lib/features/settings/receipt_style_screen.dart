@@ -11,23 +11,41 @@ import '../../core/utils/money.dart';
 import '../../l10n/app_localizations.dart';
 import '../receipts/receipt_detail_screen.dart' show HalmashauriReceiptCard;
 
-/// Returned by the editor so the caller can offer Undo.
+/// Returned by the editor so the caller can offer Undo and, in draft mode,
+/// receive the edited style.
 class ReceiptStyleEditResult {
   final ReceiptStyle previous;
+  final ReceiptStyle saved;
   final int? saleId;
 
-  const ReceiptStyleEditResult({required this.previous, this.saleId});
+  const ReceiptStyleEditResult({
+    required this.previous,
+    required this.saved,
+    this.saleId,
+  });
 }
 
 /// Receipt style editor.
 ///
-/// [saleId] == null edits the BUSINESS default (future sales).
-/// [saleId] != null edits THIS sale's frozen style; saving freezes it and
-/// optionally also makes it the business default.
+/// Three modes:
+/// * [saleId] != null — edits THIS sale's frozen style.
+/// * [draftMode] == true — pre-sale draft mode: edits a draft initialised
+///   from the business style, previews [previewBuilder], returns the style
+///   to the caller; nothing persists unless "use as default" is on.
+/// * otherwise — edits the BUSINESS default (future sales).
 class ReceiptStyleScreen extends ConsumerStatefulWidget {
   final int? saleId;
 
-  const ReceiptStyleScreen({this.saleId, super.key});
+  /// Draft mode: build the preview receipt from the current draft values.
+  final Receipt Function(ReceiptStyle style)? previewBuilder;
+  final bool draftMode;
+
+  const ReceiptStyleScreen({
+    this.saleId,
+    this.previewBuilder,
+    this.draftMode = false,
+    super.key,
+  });
 
   @override
   ConsumerState<ReceiptStyleScreen> createState() =>
@@ -46,6 +64,8 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
   final _wordsCtrl = TextEditingController();
 
   bool get _isSale => widget.saleId != null;
+  bool get _isDraft => widget.draftMode;
+  bool get _perReceipt => _isSale || _isDraft;
 
   @override
   void initState() {
@@ -96,6 +116,19 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
         ref.read(currentBusinessProvider.notifier).state =
             await repo.getBusiness();
       }
+    } else if (_isDraft) {
+      // Draft mode: nothing persists unless the client chose "this and
+      // future receipts". The caller receives the style and passes it to
+      // recordSale as styleOverride (frozen on that one sale).
+      if (_useAsDefault) {
+        await repo.updateBusiness(
+          BusinessesCompanion(
+            receiptStyleJson: drift.Value(_draft.encode()),
+          ),
+        );
+        ref.read(currentBusinessProvider.notifier).state =
+            await repo.getBusiness();
+      }
     } else {
       await repo.updateBusiness(
         BusinessesCompanion(
@@ -107,7 +140,11 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     }
     if (mounted) {
       Navigator.of(context).pop(
-        ReceiptStyleEditResult(previous: _original, saleId: widget.saleId),
+        ReceiptStyleEditResult(
+          previous: _original,
+          saved: _draft,
+          saleId: widget.saleId,
+        ),
       );
     }
   }
@@ -134,6 +171,10 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
   }
 
   Receipt _sample(AppLocalizations l10n) {
+    // Draft mode: preview the receipt being composed in the verify sheet.
+    if (_isDraft && widget.previewBuilder != null) {
+      return widget.previewBuilder!(_draft);
+    }
     final business = ref.read(currentBusinessProvider);
     final name = business?.name.isNotEmpty == true
         ? business!.name
@@ -212,7 +253,11 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
                       constraints: BoxConstraints(
                         maxWidth: paperWidth <= 58 ? 240 : 300,
                       ),
-                      child: HalmashauriReceiptCard(receipt: _sample(l10n)),
+                      child: HalmashauriReceiptCard(
+                        receipt: _sample(l10n),
+                        // In draft mode the preview is pre-sale: grey the QR.
+                        preview: _isDraft,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -222,7 +267,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
               ),
             ),
           ),
-          if (_isSale) ...[
+          if (_perReceipt) ...[
             const SizedBox(height: 8),
             RadioGroup<bool>(
               groupValue: _useAsDefault,
@@ -485,7 +530,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
               onChanged: (v) =>
                   _update(_draft.copyWith(wordsInBrackets: v)),
             ),
-            if (_isSale) ...[
+            if (_perReceipt) ...[
               TextField(
                 controller: _wordsCtrl,
                 decoration: InputDecoration(

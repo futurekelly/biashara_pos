@@ -1,0 +1,783 @@
+// Halmashauri Fast Mode (Phase 1+2): shell gating, redirects, settings
+// trim, bidhaa grid + usage sort, verify sheet, double-tap safety,
+// kiasi override, prefill rule, printer memory, and v8 migration.
+import 'package:biashara_pos/core/data/app_database.dart';
+import 'package:biashara_pos/core/data/receipt.dart';
+import 'package:biashara_pos/core/data/receipt_style.dart';
+import 'package:biashara_pos/core/data/repositories.dart';
+import 'package:biashara_pos/core/providers/providers.dart';
+import 'package:biashara_pos/core/services/printer_driver.dart';
+import 'package:biashara_pos/core/utils/money.dart';
+import 'package:biashara_pos/main.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'database_test.dart' show insertTestProduct, openTestDb;
+import 'printer_service_test.dart' show FakePosPrinterAdapter;
+import 'widget_test.dart' show closeTestDb, testAppDb;
+
+Future<AppDatabase> _halDb({bool setup = true}) async {
+  final db = await openTestDb();
+  await (db.update(db.businesses)..where((t) => t.id.equals(1))).write(
+    BusinessesCompanion(
+      name: const Value('Halmashauri ya Juma'),
+      businessType: const Value('halmashauri'),
+      setupComplete: Value(setup),
+      isSample: const Value(false),
+      taxRatePercent: const Value(0),
+      discountEnabled: const Value(false),
+      discountValue: const Value(0),
+    ),
+  );
+  return db;
+}
+
+Future<void> _pumpHal(
+  WidgetTester tester,
+  AppDatabase db, {
+  FakePosPrinterAdapter? fake,
+}) async {
+  final business = await db.getBusiness();
+  await tester.pumpWidget(buildApp(
+    db: db,
+    business: business,
+    extraOverrides: [
+      // Never touch the real plugin in a widget test: the singleton starts
+      // a periodic timer that stays pending after the tree is disposed.
+      printerDriverProvider.overrideWithValue(
+        NormalPrinter(
+          adapter: fake ?? FakePosPrinterAdapter(),
+          paperWidthMm: business?.paperWidth ?? 80,
+        ),
+      ),
+    ],
+  ));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openFastPrint(WidgetTester tester, AppDatabase db, int pid) async {
+  final context = tester.element(find.byType(NavigationBar));
+  GoRouter.of(context).push('/fast-print/$pid');
+  await tester.pumpAndSettle();
+}
+
+/// Scrolls the verify sheet until [finder] is built and visible.
+Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
+  await tester.scrollUntilVisible(
+    finder,
+    250,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  group('shell gating', () {
+    testWidgets('Halmashauri shows only Bidhaa, Risiti, Mipangilio',
+        (tester) async {
+      final db = await _halDb();
+      await _pumpHal(tester, db);
+      expect(tester.takeException(), isNull);
+      final nav = find.byType(NavigationBar);
+      expect(nav, findsOneWidget);
+      expect(
+        find.descendant(of: nav, matching: find.text('Products')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: nav, matching: find.text('Receipts')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: nav, matching: find.text('Settings')),
+        findsOneWidget,
+      );
+      // The standard tabs are absent.
+      for (final label in ['Home', 'Sell', 'Reports']) {
+        expect(
+          find.descendant(of: nav, matching: find.text(label)),
+          findsNothing,
+          reason: '$label must be hidden for Halmashauri',
+        );
+      }
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('standard business keeps the six tabs', (tester) async {
+      final (db, business) =
+          await testAppDb(setupComplete: true, demoData: true);
+      await tester.pumpWidget(buildApp(db: db, business: business));
+      await tester.pumpAndSettle();
+      for (final label in ['Home', 'Sell', 'Products', 'Receipts', 'Reports', 'Settings']) {
+        expect(find.text(label), findsWidgets);
+      }
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('Halmashauri /sale redirects to the bidhaa grid',
+        (tester) async {
+      final db = await _halDb();
+      await _pumpHal(tester, db);
+      final context = tester.element(find.byType(NavigationBar));
+      GoRouter.of(context).go('/sale');
+      await tester.pumpAndSettle();
+      expect(find.text('Register item'), findsWidgets);
+      expect(find.text('New sale'), findsNothing);
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('Halmashauri /receipt-success redirects to the grid',
+        (tester) async {
+      final db = await _halDb();
+      await _pumpHal(tester, db);
+      final context = tester.element(find.byType(NavigationBar));
+      GoRouter.of(context).go('/receipt-success');
+      await tester.pumpAndSettle();
+      expect(find.text('Register item'), findsWidgets);
+      await closeTestDb(tester, db);
+    });
+  });
+
+  group('PIN gate', () {
+    testWidgets('PIN still blocks /home and /fast-print for Halmashauri',
+        (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final db = await _halDb();
+      // Enable a PIN so the gate applies.
+      final productId = await insertTestProduct(db, stock: 10);
+      await (db.update(db.businesses)..where((t) => t.id.equals(1))).write(
+        const BusinessesCompanion(pinEnabled: Value(true)),
+      );
+      await _pumpHal(tester, db);
+      // Boot lands on the lock screen, not the grid.
+      expect(find.text('Enter your PIN'), findsOneWidget);
+      expect(find.text('Register item'), findsNothing);
+      // Even a direct route is held by the PIN gate.
+      final context = tester.element(find.text('Enter your PIN'));
+      GoRouter.of(context).go('/fast-print/$productId');
+      await tester.pumpAndSettle();
+      expect(find.text('Enter your PIN'), findsOneWidget);
+      await closeTestDb(tester, db);
+    });
+  });
+
+  group('settings trim + Reports', () {
+    testWidgets('Halmashauri hides VAT/discount/seller/fiscal/demo, keeps Reports',
+        (tester) async {
+      final db = await _halDb();
+      await _pumpHal(tester, db);
+      final context = tester.element(find.byType(NavigationBar));
+      GoRouter.of(context).go('/settings');
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Reports'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Reports'), findsOneWidget);
+      expect(find.text('VAT rate (%)'), findsNothing);
+      expect(find.text('Discount enabled'), findsNothing);
+      expect(find.text('Show seller name on receipts'), findsNothing);
+      expect(find.text('Fiscalization'), findsNothing);
+      expect(find.text('Load demo data'), findsNothing);
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('Reports tile opens the reports screen', (tester) async {
+      final db = await _halDb();
+      await _pumpHal(tester, db);
+      final context = tester.element(find.byType(NavigationBar));
+      GoRouter.of(context).go('/settings');
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Reports'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Reports'));
+      await tester.pumpAndSettle();
+      expect(find.text('How your shop is doing.'), findsOneWidget);
+      await closeTestDb(tester, db);
+    });
+  });
+
+  group('bidhaa grid + usage sort', () {
+    test('most-used first, then alphabetical; voided excluded', () async {
+      final db = await _halDb();
+      final aId = await insertTestProduct(db, name: 'Apple', priceMinor: 10000);
+      final bId = await insertTestProduct(db, name: 'Banana', priceMinor: 10000);
+      final cId = await insertTestProduct(db, name: 'Cherry', priceMinor: 10000);
+      final repo = SaleRepository(db);
+      Future<void> sell(int productId, {bool voidIt = false}) async {
+        final totals = Pricing.totals(
+          subtotal: const Money(10000),
+          discountEnabled: false,
+          discountType: 'percent',
+          discountValue: 0,
+          taxRatePercent: 0,
+          taxInclusive: false,
+        );
+        final s = await repo.recordSale(
+          customerId: null,
+          lines: [
+            SaleLineInput(
+              productId: productId,
+              name: 'x',
+              qty: 1,
+              unitPriceMinor: 10000,
+            ),
+          ],
+          totals: totals,
+          discountType: 'percent',
+          discountValue: 0,
+          taxRatePercent: 0,
+          paymentMethod: 'cash',
+          tendered: totals.total,
+          receivedBy: 'R',
+          paidBy: 'P',
+        );
+        if (voidIt) await repo.voidSale(s.id, 'test');
+      }
+
+      // Banana sells twice (one voided → counts once); Cherry sells once;
+      // Apple never sells.
+      await sell(bId);
+      await sell(bId, voidIt: true);
+      await sell(cId);
+      // Add a second valid Banana sale so Banana = 2.
+      await sell(bId);
+
+      final counts = await ProductRepository(db).watchUsageCounts().first;
+      expect(counts[bId], 2, reason: 'voided sales are excluded');
+      expect(counts[cId], 1);
+      expect(counts[aId] ?? 0, 0);
+
+      // Sorted order matches the provider's rule.
+      final products =
+          (await ProductRepository(db).getProducts()).toList()
+            ..sort((x, y) {
+              final byUse = (counts[y.id] ?? 0).compareTo(counts[x.id] ?? 0);
+              if (byUse != 0) return byUse;
+              return x.name.toLowerCase().compareTo(y.name.toLowerCase());
+            });
+      expect(products.map((p) => p.name).toList(),
+          ['Banana', 'Cherry', 'Apple']);
+      await db.close();
+    });
+
+    test('deleting a product with sales history is blocked', () async {
+      final db = await _halDb();
+      final pid = await insertTestProduct(db, stock: 10);
+      final product = (await ProductRepository(db).getById(pid))!;
+      final totals = Pricing.totals(
+        subtotal: Money(product.priceMinor),
+        discountEnabled: false,
+        discountType: 'percent',
+        discountValue: 0,
+        taxRatePercent: 0,
+        taxInclusive: false,
+      );
+      await SaleRepository(db).recordSale(
+        customerId: null,
+        lines: [
+          SaleLineInput(
+            productId: pid,
+            name: product.name,
+            qty: 1,
+            unitPriceMinor: product.priceMinor,
+          ),
+        ],
+        totals: totals,
+        discountType: 'percent',
+        discountValue: 0,
+        taxRatePercent: 0,
+        paymentMethod: 'cash',
+        tendered: totals.total,
+        receivedBy: 'R',
+        paidBy: 'P',
+      );
+      final repo = ProductRepository(db);
+      expect(await repo.hasSalesHistory(pid), isTrue);
+      expect(await repo.deleteProduct(pid), isFalse);
+      expect(await repo.getById(pid), isNotNull,
+          reason: 'history keeps the product');
+      // A product with no sales still deletes.
+      final fresh = await insertTestProduct(db, name: 'Fresh');
+      expect(await repo.deleteProduct(fresh), isTrue);
+      await db.close();
+    });
+  });
+
+  group('fast verify flow', () {
+    testWidgets('single item saves cash, tendered = total, no discount/tax',
+        (tester) async {
+      final db = await _halDb();
+      final pid = await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      final product = (await ProductRepository(db).getById(pid))!;
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+
+      // Appears in the line editor and in the live preview card.
+      expect(find.text('Mahindi'), findsWidgets);
+      // Mpokea prefilled? No prior sale → blank. Fill both names.
+      await tester.enterText(find.byType(TextField).at(2), 'Juma Khamis');
+      await tester.enterText(find.byType(TextField).at(3), 'Amina Juma');
+      await tester.pumpAndSettle();
+      // The Print button is sticky (bottom bar), so it is always tappable.
+      await tester.tap(find.text('Print receipt'));
+      await tester.pumpAndSettle();
+
+      final sales = await SaleRepository(db).todaysSales();
+      expect(sales, hasLength(1));
+      final sale = sales.single;
+      expect(sale.paymentMethod, 'cash');
+      expect(sale.amountTenderedMinor, sale.totalMinor);
+      expect(sale.changeDueMinor, 0);
+      expect(sale.taxRatePercent, 0);
+      expect(sale.taxAmountMinor, 0);
+      expect(sale.discountAmountMinor, 0);
+      expect(sale.totalMinor, product.priceMinor);
+      expect(sale.receivedBy, 'Juma Khamis');
+      expect(sale.paidBy, 'Amina Juma');
+      expect(sale.kumbNo, isNotNull);
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('kiasi override prints as the line total; JUMLA sums it',
+        (tester) async {
+      final db = await _halDb();
+      final pid = await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+
+      // qty 2 → amount auto 4,000; override amount to 3,500.
+      await tester.tap(find.byIcon(Icons.add_circle_outline).first);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).at(1), '3500');
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).at(2), 'Juma Khamis');
+      await tester.enterText(find.byType(TextField).at(3), 'Amina Juma');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Print receipt'));
+      await tester.pumpAndSettle();
+
+      final sale = (await SaleRepository(db).todaysSales()).single;
+      expect(sale.subtotalMinor, 350000);
+      expect(sale.totalMinor, 350000, reason: 'JUMLA is the sum of kiasi');
+      final items = await SaleRepository(db).itemsForSale(sale.id);
+      expect(items.single.qty, 2);
+      expect(items.single.unitPriceMinor, 200000,
+          reason: 'Kiwango (rate) is unchanged');
+      expect(items.single.lineTotalMinor, 350000,
+          reason: 'Kiasi override becomes the line total');
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('Mpokea Fedha prefills last-used; Mlipaji stays blank',
+        (tester) async {
+      final db = await _halDb();
+      final pid = await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+      await tester.enterText(find.byType(TextField).at(2), 'Juma Khamis');
+      await tester.enterText(find.byType(TextField).at(3), 'Amina Juma');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Print receipt'));
+      await tester.pumpAndSettle();
+
+      // Second visit: receiver is prefilled, payer is blank.
+      final context = tester.element(find.byType(NavigationBar));
+      GoRouter.of(context).push('/fast-print/$pid');
+      await tester.pumpAndSettle();
+      final receiverField = tester.widget<TextField>(find.byType(TextField).at(2));
+      final payerField = tester.widget<TextField>(find.byType(TextField).at(3));
+      expect(receiverField.controller!.text, 'Juma Khamis');
+      expect(payerField.controller!.text, '');
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('double-tap on Chapisha creates exactly one sale',
+        (tester) async {
+      final db = await _halDb();
+      final pid = await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+      await tester.enterText(find.byType(TextField).at(2), 'Juma Khamis');
+      await tester.enterText(find.byType(TextField).at(3), 'Amina Juma');
+      await tester.pumpAndSettle();
+
+      // The button is sticky; two taps in the same frame.
+      final button = find.text('Print receipt');
+      await tester.tap(button);
+      await tester.tap(button, warnIfMissed: false);
+      await tester.pumpAndSettle();
+
+      final sales = await SaleRepository(db).todaysSales();
+      expect(sales, hasLength(1),
+          reason: 'a double-tap must never create two sales');
+      await closeTestDb(tester, db);
+    });
+  });
+
+  group('printer memory + reconnect', () {
+    test('connect remembers the printer on the business row', () async {
+      final db = await _halDb();
+      final fake = FakePosPrinterAdapter();
+      final business = await db.getBusiness();
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          currentBusinessProvider.overrideWith((ref) => business),
+          printerDriverProvider.overrideWithValue(
+            NormalPrinter(adapter: fake, paperWidthMm: 80),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(printerProvider.notifier).connect(
+            const PrinterDevice(
+              name: 'XPrinter XP-80',
+              address: 'AA:BB:CC:DD:EE:FF',
+              type: 'bluetooth',
+            ),
+          );
+      final saved = await db.getBusiness();
+      expect(saved!.lastPrinterName, 'XPrinter XP-80');
+      expect(saved.lastPrinterAddress, 'AA:BB:CC:DD:EE:FF');
+      await db.close();
+    });
+
+    test('printWithReconnect reconnects from the saved address', () async {
+      final db = await _halDb();
+      await BusinessRepository(db).setLastPrinter(
+        'XPrinter XP-80',
+        'AA:BB:CC:DD:EE:FF',
+      );
+      final pid = await insertTestProduct(db, stock: 10);
+      final product = (await ProductRepository(db).getById(pid))!;
+      final totals = Pricing.totals(
+        subtotal: Money(product.priceMinor),
+        discountEnabled: false,
+        discountType: 'percent',
+        discountValue: 0,
+        taxRatePercent: 0,
+        taxInclusive: false,
+      );
+      final sale = await SaleRepository(db).recordSale(
+        customerId: null,
+        lines: [
+          SaleLineInput(
+            productId: pid,
+            name: product.name,
+            qty: 1,
+            unitPriceMinor: product.priceMinor,
+          ),
+        ],
+        totals: totals,
+        discountType: 'percent',
+        discountValue: 0,
+        taxRatePercent: 0,
+        paymentMethod: 'cash',
+        tendered: totals.total,
+        receivedBy: 'R',
+        paidBy: 'P',
+      );
+      final receipt = await buildReceipt(db, sale);
+
+      final fake = FakePosPrinterAdapter();
+      final business = await db.getBusiness();
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          currentBusinessProvider.overrideWith((ref) => business),
+          printerDriverProvider.overrideWithValue(
+            NormalPrinter(adapter: fake, paperWidthMm: 80),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final attempt = await container
+          .read(printerProvider.notifier)
+          .printWithReconnect(receipt);
+      expect(attempt, PrintAttempt.printed);
+      expect(fake.registered?.address, 'AA:BB:CC:DD:EE:FF');
+      expect(fake.sentBuilders, hasLength(1));
+      await db.close();
+    });
+
+    test('no saved printer → needsPrinter (picker fallback)', () async {
+      final db = await _halDb();
+      final pid = await insertTestProduct(db, stock: 10);
+      final product = (await ProductRepository(db).getById(pid))!;
+      final totals = Pricing.totals(
+        subtotal: Money(product.priceMinor),
+        discountEnabled: false,
+        discountType: 'percent',
+        discountValue: 0,
+        taxRatePercent: 0,
+        taxInclusive: false,
+      );
+      final sale = await SaleRepository(db).recordSale(
+        customerId: null,
+        lines: [
+          SaleLineInput(
+            productId: pid,
+            name: product.name,
+            qty: 1,
+            unitPriceMinor: product.priceMinor,
+          ),
+        ],
+        totals: totals,
+        discountType: 'percent',
+        discountValue: 0,
+        taxRatePercent: 0,
+        paymentMethod: 'cash',
+        tendered: totals.total,
+        receivedBy: 'R',
+        paidBy: 'P',
+      );
+      final receipt = await buildReceipt(db, sale);
+      final fake = FakePosPrinterAdapter();
+      final business = await db.getBusiness();
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          currentBusinessProvider.overrideWith((ref) => business),
+          printerDriverProvider.overrideWithValue(
+            NormalPrinter(adapter: fake, paperWidthMm: 80),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final attempt = await container
+          .read(printerProvider.notifier)
+          .printWithReconnect(receipt);
+      expect(attempt, PrintAttempt.needsPrinter);
+      expect(fake.sentBuilders, isEmpty);
+      await db.close();
+    });
+  });
+
+  group('printer memory migration', () {
+    test('fresh database has null lastPrinter columns', () async {
+      final db = await openTestDb();
+      final business = await db.getBusiness();
+      expect(business!.lastPrinterName, isNull);
+      expect(business.lastPrinterAddress, isNull);
+      await db.close();
+    });
+  });
+
+  group('Phase 2.5 — preview + draft style editor', () {
+    testWidgets('preview shows placeholders and never consumes the counter',
+        (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+      expect(tester.takeException(), isNull);
+
+      // The preview card is present with the "not a receipt" label.
+      await _scrollTo(tester, find.text('Preview — not a receipt'));
+      expect(find.text('Preview — not a receipt'), findsOneWidget);
+      // PREVIEW is the placeholder for receipt no., Kumb. Na. and Na.
+      expect(find.text('PREVIEW'), findsWidgets);
+      // No real counter row was created by previewing.
+      final counters = await db.select(db.counters).get();
+      expect(counters, isEmpty,
+          reason: 'preview must not touch the Kumb. Na. counter');
+      expect(await SaleRepository(db).todaysSales(), isEmpty);
+
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('preview updates live as the rate changes', (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+
+      // Rate 2,000 → preview shows 2,000 (JUMLA); change to 5,000.
+      await tester.enterText(find.byType(TextField).at(0), '5000');
+      await tester.pumpAndSettle();
+      await _scrollTo(tester, find.text('Preview — not a receipt'));
+      expect(find.textContaining('5,000'), findsWidgets);
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('editor draft: Save returns style; business unchanged',
+        (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+      final before = (await db.getBusiness())!.receiptStyleJson;
+
+      // Open the style editor in draft mode via the button.
+      await _scrollTo(tester, find.text('Receipt appearance'));
+      await tester.tap(find.text('Receipt appearance'));
+      await tester.pumpAndSettle();
+      expect(find.text('Receipt style'), findsOneWidget);
+      // Change the separator count (default 38 → 39).
+      await tester.scrollUntilVisible(
+        find.text('Separator lines'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Separator lines'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.add_circle_outline).first);
+      await tester.pumpAndSettle();
+      // Save (default: this receipt only).
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      // Back in the verify sheet; business default untouched.
+      expect(find.text('Verify and print'), findsOneWidget);
+      expect((await db.getBusiness())!.receiptStyleJson, before);
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('draft style override is frozen on the sale only',
+        (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+
+      await _scrollTo(tester, find.text('Receipt appearance'));
+      await tester.tap(find.text('Receipt appearance'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Separator lines'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Separator lines'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.add_circle_outline).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      // Back in the verify sheet; the list kept its scroll position, so
+      // scroll to the top to bring the receiver/payer fields back.
+      await tester.drag(find.byType(ListView).first, const Offset(0, 2000));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).at(2), 'Juma Khamis');
+      await tester.enterText(find.byType(TextField).at(3), 'Amina Juma');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Print receipt'));
+      await tester.pumpAndSettle();
+
+      final sale = (await SaleRepository(db).todaysSales()).single;
+      final frozen = ReceiptStyle.decode(sale.receiptStyleJson);
+      expect(frozen.separator.count, 39);
+      final business = await db.getBusiness();
+      expect(ReceiptStyle.decode(business!.receiptStyleJson).separator.count,
+          38, reason: 'business default stays untouched');
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('use-as-default ON writes the business style on editor save',
+        (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+
+      await _scrollTo(tester, find.text('Receipt appearance'));
+      await tester.tap(find.text('Receipt appearance'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('This and future receipts'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('This and future receipts'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Separator lines'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Separator lines'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.add_circle_outline).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      final business = await db.getBusiness();
+      expect(ReceiptStyle.decode(business!.receiptStyleJson).separator.count,
+          39, reason: 'use-as-default writes the business style on save');
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('printer row shows "No printer" when none is connected',
+        (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+      await _scrollTo(tester, find.text('Printer'));
+      expect(find.text('Printer'), findsOneWidget);
+      expect(find.text('No printer'), findsOneWidget);
+      await closeTestDb(tester, db);
+    });
+
+    test('recordSale styleOverride freezes only that sale', () async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      final product = (await ProductRepository(db).getById(pid))!;
+      final totals = Pricing.totals(
+        subtotal: Money(product.priceMinor),
+        discountEnabled: false,
+        discountType: 'percent',
+        discountValue: 0,
+        taxRatePercent: 0,
+        taxInclusive: false,
+      );
+      final custom = ReceiptStyle.halmashauriDefault()
+          .copyWith(separator: const SeparatorStyle(count: 41));
+      final sale = await SaleRepository(db).recordSale(
+        customerId: null,
+        lines: [
+          SaleLineInput(
+            productId: pid,
+            name: product.name,
+            qty: 1,
+            unitPriceMinor: product.priceMinor,
+          ),
+        ],
+        totals: totals,
+        discountType: 'percent',
+        discountValue: 0,
+        taxRatePercent: 0,
+        paymentMethod: 'cash',
+        tendered: totals.total,
+        receivedBy: 'R',
+        paidBy: 'P',
+        styleOverride: custom.encode(),
+      );
+      expect(ReceiptStyle.decode(sale.receiptStyleJson).separator.count, 41);
+      final business = await db.getBusiness();
+      expect(ReceiptStyle.decode(business!.receiptStyleJson).separator.count,
+          38, reason: 'no override => business default unchanged');
+      await db.close();
+    });
+  });
+}

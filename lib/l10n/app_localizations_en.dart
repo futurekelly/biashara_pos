@@ -816,10 +816,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get styleFontSans => 'Sans';
 
   @override
-  String get styleFontNote =>
-      'PDF and on-screen only. The thermal printer uses its built-in font.';
-
-  @override
   String get styleSize => 'Size';
 
   @override
@@ -863,10 +859,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get styleSlashedZero => 'Slashed zero';
-
-  @override
-  String get styleSlashedZeroNote =>
-      'PDF and on-screen only; the thermal printer cannot draw it.';
 
   @override
   String get styleAmountInWords => 'Amount in words';
@@ -915,10 +907,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get styleSectionFooter => 'MWISHO footer';
-
-  @override
-  String get styleThermalNote =>
-      'Font and slashed zero apply to the PDF and this preview. Thermal printing uses the printer\'s built-in font.';
 
   @override
   String get styleGroupLayout => 'Lines';
@@ -1012,6 +1000,84 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get fontTestFailed =>
       'Font test failed. Check the printer connection.';
+
+  @override
+  String get fastItemsTitle => 'Items';
+
+  @override
+  String get fastRegisterItem => 'Register item';
+
+  @override
+  String get fastVerifyTitle => 'Verify and print';
+
+  @override
+  String get fastPrice => 'Rate (TSh)';
+
+  @override
+  String get fastQty => 'Quantity';
+
+  @override
+  String get fastAmount => 'Amount';
+
+  @override
+  String get fastOverrideAmount => 'Change amount';
+
+  @override
+  String get fastReceiver => 'Received by (Mpokea Fedha)';
+
+  @override
+  String get fastPayer => 'Paid by (Mlipaji)';
+
+  @override
+  String get fastRecentNames => 'Recent names';
+
+  @override
+  String get fastAddAnother => 'Add another item';
+
+  @override
+  String get fastPrintButton => 'Print receipt';
+
+  @override
+  String get fastConnecting => 'Connecting to printer…';
+
+  @override
+  String get fastPrinterMissing => 'Printer not available. Choose a printer.';
+
+  @override
+  String get fastChoosePrinter => 'Choose printer';
+
+  @override
+  String get fastPrinted => 'Receipt printed';
+
+  @override
+  String get fastSavedNotPrinted => 'Receipt saved. Reprint from Receipts.';
+
+  @override
+  String fastTodayTotal(String total) {
+    return 'Today: $total';
+  }
+
+  @override
+  String get fastDeleteBlocked =>
+      'This item has sales history and cannot be deleted.';
+
+  @override
+  String get settingsReports => 'Reports';
+
+  @override
+  String get fastPreviewLabel => 'Preview — not a receipt';
+
+  @override
+  String get fastStyleButton => 'Receipt appearance';
+
+  @override
+  String get fastNoPrinter => 'No printer';
+
+  @override
+  String get fastPrinter => 'Printer';
+
+  @override
+  String get fastPreviewPlaceholder => 'PREVIEW';
 
   @override
   String get onboardingNext => 'Next';

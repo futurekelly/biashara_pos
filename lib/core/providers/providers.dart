@@ -69,6 +69,16 @@ final pdfServiceProvider =
 // Printer (Day 3 — Bluetooth discovery, connect, test print, reprint)
 // ---------------------------------------------------------------------------
 
+/// The single central Halmashauri gate. New Fast Mode code reads this
+/// instead of calling isHalmashauriBusiness directly. Standard businesses
+/// keep the full POS untouched.
+final halmashauriModeProvider = Provider<bool>(
+  (ref) => isHalmashauriBusiness(ref.watch(currentBusinessProvider)),
+);
+
+/// Outcome of a Fast Mode print attempt.
+enum PrintAttempt { printed, needsPrinter, failed }
+
 /// Connection state for the receipt printer. [errorCode] is an ARB key
 /// suffix resolved to EN/SW text at the UI layer, never a raw exception.
 enum PrinterStatus { idle, scanning, connecting, connected, error }
@@ -177,11 +187,69 @@ class PrinterNotifier extends Notifier<PrinterState> {
         selected: device,
         clearError: true,
       );
+      // v8: remember the last printer for Fast Mode auto-reconnect.
+      try {
+        final repo = ref.read(businessRepositoryProvider);
+        await repo.setLastPrinter(device.name, device.address);
+        ref.read(currentBusinessProvider.notifier).state =
+            await repo.getBusiness();
+      } catch (_) {
+        // Remembering is a convenience; a failed write must not undo the
+        // connection that just succeeded.
+      }
     } catch (_) {
       state = state.copyWith(
         status: PrinterStatus.error,
         errorCode: 'printerConnectFailed',
       );
+    }
+  }
+
+  /// Fast Mode print: use the live connection, else try the remembered
+  /// printer address without a scan, then print. [PrintAttempt.needsPrinter]
+  /// means the caller should offer the printer picker; [failed] means the
+  /// printer was reachable but the job failed.
+  Future<PrintAttempt> printWithReconnect(Receipt receipt) async {
+    _syncPaperWidth();
+    bool connected = false;
+    try {
+      connected = await _driver.isConnected;
+    } catch (_) {
+      connected = false;
+    }
+    if (!connected) {
+      final business = ref.read(currentBusinessProvider);
+      final address = business?.lastPrinterAddress;
+      final name = business?.lastPrinterName;
+      if (address == null || address.isEmpty) return PrintAttempt.needsPrinter;
+      try {
+        final device = PrinterDevice(
+          name: (name == null || name.isEmpty) ? address : name,
+          address: address,
+          type: 'bluetooth',
+        );
+        await _driver.connect(device);
+        state = state.copyWith(
+          status: PrinterStatus.connected,
+          selected: device,
+          clearError: true,
+        );
+        connected = true;
+      } catch (_) {
+        state = state.copyWith(
+          status: PrinterStatus.error,
+          errorCode: 'printerConnectFailed',
+        );
+        return PrintAttempt.needsPrinter;
+      }
+    }
+    if (!connected) return PrintAttempt.needsPrinter;
+    try {
+      await _driver.printReceipt(receipt);
+      return PrintAttempt.printed;
+    } catch (_) {
+      state = state.copyWith(errorCode: 'printFailedDetail');
+      return PrintAttempt.failed;
     }
   }
 
@@ -413,6 +481,34 @@ final productsProvider = StreamProvider<List<Product>>((ref) {
 
 final lowStockProductsProvider = StreamProvider<List<Product>>(
   (ref) => ref.watch(productRepositoryProvider).watchLowStock(),
+);
+
+/// How many times each product sold, excluding voided sales.
+final productUsageProvider = StreamProvider<Map<int, int>>(
+  (ref) => ref.watch(productRepositoryProvider).watchUsageCounts(),
+);
+
+/// Fast Mode bidhaa grid: most-used first (non-voided sales), then
+/// alphabetical, filtered by the search query. Derived in memory — no
+/// schema change.
+final halmashauriProductsProvider = Provider<AsyncValue<List<Product>>>((ref) {
+  final products = ref.watch(productsProvider);
+  final usage = ref.watch(productUsageProvider);
+  return products.whenData((list) {
+    final counts = usage.valueOrNull ?? const <int, int>{};
+    final sorted = [...list]..sort((a, b) {
+        final byUse = (counts[b.id] ?? 0).compareTo(counts[a.id] ?? 0);
+        if (byUse != 0) return byUse;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+    return sorted;
+  });
+});
+
+/// Today's collected total (non-voided sales only) for the Halmashauri
+/// Risiti header.
+final todaysCollectedProvider = StreamProvider<Money>(
+  (ref) => ref.watch(saleRepositoryProvider).watchTodaysCollected(),
 );
 
 final customersProvider = StreamProvider<List<Customer>>(

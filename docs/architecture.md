@@ -1,6 +1,6 @@
 # Biashara POS — Architecture Map
 
-**Status:** v1.0.2 · schema v7 · 206 tests · Flutter 3.50.1 / Dart 3.14
+**Status:** v1.0.4 · schema v8 · Fast Mode + preview/draft editor · Flutter 3.50.1 / Dart 3.14
 **Purpose:** the map every session reads first. Paths are relative to the repo root.
 Update this file when a structural fact changes (new table, new renderer, new gate).
 
@@ -17,8 +17,11 @@ flow alongside it. Business type decides which flow is primary — see §3.
 
 ## 2. Data layer
 
-**Database:** `lib/core/data/app_database.dart` — `AppDatabase`, schema **v7**
-(`:311`). Tables (`@DriftDatabase` at `:282`):
+**Database:** `lib/core/data/app_database.dart` — `AppDatabase`, schema **v8**
+(`:311`). `businesses.lastPrinterName` / `lastPrinterAddress` were added in
+v8 (NULL = no saved printer). **v9 is reserved for the receipt-designer
+layout freeze** (Phase 3), kept separate on purpose. Tables
+(`@DriftDatabase` at `:282`):
 
 `businesses`, `products`, `categories`, `customers`, `sales`, `sale_items`,
 `templates`, `audit_logs`, `counters`, `payment_parties`.
@@ -62,9 +65,28 @@ is `halmashauriBusinessType` (`lib/core/data/halmashauri.dart:15`).
 | `repositories.dart:46,76` | registration defaults; switching type flips VAT/discount |
 | `register_screen.dart:40` | fresh registration defaults Halmashauri |
 
-There is **no central gate** today — each screen calls
-`isHalmashauriBusiness` itself. Any "Halmashauri mode" work should introduce
-one provider and migrate these call sites to it.
+There is a **central gate** now: `halmashauriModeProvider`
+(`providers.dart`). Fast Mode screens read it; older call sites still call
+`isHalmashauriBusiness` directly and can be migrated.
+
+**Halmashauri Fast Mode (Phase 1+2, v1.0.3):**
+- `features/halmashauri/halmashauri_home_screen.dart` — bidhaa grid on `/home`
+  (search, price, print button → `/fast-print/:id`, ⋮ edit/delete, + Sajili
+  bidhaa, most-used first from non-voided sales).
+- `features/halmashauri/fast_print_screen.dart` — verify sheet: kiwango,
+  idadi, kiasi (+ override), Mpokea prefilled last-used, Mlipaji recent chips
+  + search, optional “+ bidhaa”, **live preview card (placeholders, greyed
+  QR)**, “Receipt appearance” → editor in draft mode, **printer row**, sticky
+  Chapisha button. Saves first (with the draft style as `styleOverride`),
+  then prints.
+  - `recordSale(styleOverride:)` freezes the provided style on that sale;
+    null keeps the business style.
+  - Draft editor mode: `ReceiptStyleScreen(draftMode: true, previewBuilder:)`
+    returns `ReceiptStyleEditResult.saved`; nothing persists unless “this
+    and future receipts”.
+- `app_shell.dart` — 3 tabs for Halmashauri (`/home`, `/receipts`,
+  `/settings`); `app_router.dart` redirects `/sale` and `/receipt-success`
+  to `/home` **after** the PIN gate.
 
 ---
 
@@ -154,9 +176,13 @@ stub. `PosUniversalPrinterAdapter`
   `test/receipt_style_render_test.dart`. Same seam is used for `ESC M`
   (font B) and the pre-QR `GS ! 0` reset.
 - QR: `b.qrCode(payload)` — model 2, ECC M, module size 4 (fixed).
-- Thermal state: `PrinterNotifier` (`providers.dart:106`) is **in-memory
-  only**. No last-printer persistence, no auto-reconnect. Disconnected print:
-  `printReceipt` returns false, UI shows failure; the sale is already saved.
+- Thermal state: `PrinterNotifier` (`providers.dart`) now persists the last
+  printer (`businesses.lastPrinter*`, written on a successful connect) and
+  `printWithReconnect()` auto-connects from it on Fast Mode print
+  (`PrintAttempt.printed / needsPrinter / failed`). Disconnected print with
+  no saved printer → picker fallback; the sale is already saved.
+- `SaleLineInput.lineTotalOverrideMinor` lets Fast Mode’s kiasi override
+  become the stored line total; JUMLA sums it.
 - Paper width: `businesses.paperWidth` (default 80), used by the driver and
   the PDF preview.
 
