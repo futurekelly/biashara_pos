@@ -40,10 +40,15 @@ class ReceiptStyleScreen extends ConsumerStatefulWidget {
   final Receipt Function(ReceiptStyle style)? previewBuilder;
   final bool draftMode;
 
+  /// Section to expand and scroll to right after the first frame. The
+  /// verify sheet passes the preview region the user tapped.
+  final ReceiptStyleSection? initialSection;
+
   const ReceiptStyleScreen({
     this.saleId,
     this.previewBuilder,
     this.draftMode = false,
+    this.initialSection,
     super.key,
   });
 
@@ -53,10 +58,21 @@ class ReceiptStyleScreen extends ConsumerStatefulWidget {
 }
 
 class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
+  static const _editorScrollKey = ValueKey('style-editor-scroll');
+
   late ReceiptStyle _draft;
   late ReceiptStyle _original;
   bool _useAsDefault = false;
   bool _saving = false;
+  bool _previewExpanded = true;
+
+  // One anchor + ExpansionTile controller per section, so the preview can
+  // expand, scroll to and highlight any section even while it is offscreen
+  // (the list is a SingleChildScrollView, so every tile is always built).
+  final _sectionKeys = <ReceiptStyleSection, GlobalKey>{};
+  final _sectionControllers = <ReceiptStyleSection, ExpansibleController>{};
+  ReceiptStyleSection? _highlighted;
+  int _highlightTick = 0;
 
   // Controllers live in the State: creating them in build() resets the
   // cursor on every keystroke.
@@ -76,13 +92,50 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     _titleCtrl.text = _draft.titleText ?? '';
     _wordsCtrl.text = _draft.wordsOverride ?? '';
     if (_isSale) _loadSaleStyle();
+    final initial = widget.initialSection;
+    if (initial != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _jumpToSection(initial);
+      });
+    }
   }
 
   @override
   void dispose() {
+    for (final controller in _sectionControllers.values) {
+      controller.dispose();
+    }
     _titleCtrl.dispose();
     _wordsCtrl.dispose();
     super.dispose();
+  }
+
+  GlobalKey _anchorFor(ReceiptStyleSection section) =>
+      _sectionKeys.putIfAbsent(section, GlobalKey.new);
+
+  ExpansibleController _controllerFor(ReceiptStyleSection section) =>
+      _sectionControllers.putIfAbsent(section, ExpansibleController.new);
+
+  /// Expands [section]'s tile, scrolls it into view and flashes a brief
+  /// highlight over it. Called from a preview-region tap or once on open
+  /// when the verify sheet passed [ReceiptStyleScreen.initialSection].
+  void _jumpToSection(ReceiptStyleSection section) {
+    _controllerFor(section).expand();
+    setState(() {
+      _highlighted = section;
+      _highlightTick++;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final target = _sectionKeys[section]?.currentContext;
+      if (target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0.04,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    });
   }
 
   Future<void> _loadSaleStyle() async {
@@ -234,134 +287,273 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: Column(
         children: [
-          Text(l10n.receiptStyleSubtitle,
-              style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
+          _previewPanel(l10n, paperWidth),
+          Expanded(
+            child: SingleChildScrollView(
+              key: _editorScrollKey,
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(l10n.stylePreviewLabel,
-                      style: Theme.of(context).textTheme.labelMedium),
-                  const SizedBox(height: 8),
-                  Center(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: paperWidth <= 58 ? 240 : 300,
-                      ),
-                      child: HalmashauriReceiptCard(
-                        receipt: _sample(l10n),
-                        // In draft mode the preview is pre-sale: grey the QR.
-                        preview: _isDraft,
+                  Text(l10n.receiptStyleSubtitle,
+                      style: Theme.of(context).textTheme.bodySmall),
+                  if (_perReceipt) ...[
+                    const SizedBox(height: 8),
+                    RadioGroup<bool>(
+                      groupValue: _useAsDefault,
+                      onChanged: (v) =>
+                          setState(() => _useAsDefault = v ?? false),
+                      child: Column(
+                        children: [
+                          RadioListTile<bool>(
+                            value: false,
+                            title: Text(l10n.styleUseAsDefaultOff),
+                          ),
+                          RadioListTile<bool>(
+                            value: true,
+                            title: Text(l10n.styleUseAsDefaultOn),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
+                  ],
                   const SizedBox(height: 8),
-                  Text('$paperWidth mm',
-                      style: Theme.of(context).textTheme.bodySmall),
+                  // Sections follow the printed receipt top to bottom:
+                  // header block, business name, separator, title,
+                  // reference, date, voided, items header, divider, item
+                  // rows, numbers, total, parties, QR, footer.
+                  _group(l10n.styleGroupHeader),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l10n.styleHeaderEnabled),
+                    value: _draft.headerEnabled,
+                    onChanged: (v) =>
+                        _update(_draft.copyWith(headerEnabled: v)),
+                  ),
+                  _tile(
+                    ReceiptStyleSection.header,
+                    _sectionTile(
+                      ReceiptStyleSection.header,
+                      l10n.styleGroupHeader,
+                      _draft.header,
+                      (v) => _update(_draft.copyWith(header: v)),
+                    ),
+                  ),
+                  _tile(
+                    ReceiptStyleSection.businessName,
+                    _sectionTile(
+                      ReceiptStyleSection.businessName,
+                      l10n.styleSectionBusinessName,
+                      _draft.businessName,
+                      (v) => _update(_draft.copyWith(businessName: v)),
+                    ),
+                  ),
+                  _tile(
+                    ReceiptStyleSection.separator,
+                    _separatorTile(
+                        ReceiptStyleSection.separator, l10n, paperCap),
+                  ),
+                  _tile(
+                    ReceiptStyleSection.title,
+                    _titleTile(ReceiptStyleSection.title, l10n),
+                  ),
+                  _group(l10n.styleGroupReference),
+                  _tile(
+                    ReceiptStyleSection.reference,
+                    _sectionTile(
+                      ReceiptStyleSection.reference,
+                      l10n.styleSectionReference,
+                      _draft.reference,
+                      (v) => _update(_draft.copyWith(reference: v)),
+                    ),
+                  ),
+                  _tile(
+                    ReceiptStyleSection.date,
+                    _sectionTile(
+                      ReceiptStyleSection.date,
+                      l10n.styleSectionDate,
+                      _draft.date,
+                      (v) => _update(_draft.copyWith(date: v)),
+                    ),
+                  ),
+                  _tile(
+                    ReceiptStyleSection.voided,
+                    _sectionTile(
+                      ReceiptStyleSection.voided,
+                      l10n.styleSectionVoided,
+                      _draft.voided,
+                      (v) => _update(_draft.copyWith(voided: v)),
+                    ),
+                  ),
+                  _group(l10n.styleGroupItems),
+                  _tile(
+                    ReceiptStyleSection.itemsHeader,
+                    _sectionTile(
+                      ReceiptStyleSection.itemsHeader,
+                      l10n.styleSectionItemsHeader,
+                      _draft.itemsHeader,
+                      (v) => _update(_draft.copyWith(itemsHeader: v)),
+                    ),
+                  ),
+                  _tile(
+                    ReceiptStyleSection.divider,
+                    _dividerTile(ReceiptStyleSection.divider, l10n, paperCap),
+                  ),
+                  _tile(
+                    ReceiptStyleSection.itemRows,
+                    _sectionTile(
+                      ReceiptStyleSection.itemRows,
+                      l10n.styleSectionItemRows,
+                      _draft.itemRows,
+                      (v) => _update(_draft.copyWith(itemRows: v)),
+                    ),
+                  ),
+                  _tile(
+                    ReceiptStyleSection.numbers,
+                    _numbersTile(ReceiptStyleSection.numbers, l10n),
+                  ),
+                  _group(l10n.styleGroupTotals),
+                  _tile(
+                    ReceiptStyleSection.total,
+                    _totalTile(ReceiptStyleSection.total, l10n),
+                  ),
+                  _group(l10n.styleGroupFooter),
+                  _tile(
+                    ReceiptStyleSection.parties,
+                    _sectionTile(
+                      ReceiptStyleSection.parties,
+                      l10n.styleSectionParties,
+                      _draft.parties,
+                      (v) => _update(_draft.copyWith(parties: v)),
+                    ),
+                  ),
+                  _tile(
+                    ReceiptStyleSection.qr,
+                    _sectionTile(
+                      ReceiptStyleSection.qr,
+                      l10n.styleSectionQr,
+                      _draft.qr,
+                      (v) => _update(_draft.copyWith(qr: v)),
+                    ),
+                  ),
+                  _tile(
+                    ReceiptStyleSection.footer,
+                    _sectionTile(
+                      ReceiptStyleSection.footer,
+                      l10n.styleSectionFooter,
+                      _draft.footer,
+                      (v) => _update(_draft.copyWith(footer: v)),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  OutlinedButton.icon(
+                    onPressed: () => _confirmReset(l10n),
+                    icon: const Icon(Icons.restart_alt),
+                    label: Text(l10n.styleResetDefault),
+                  ),
                 ],
               ),
             ),
           ),
-          if (_perReceipt) ...[
-            const SizedBox(height: 8),
-            RadioGroup<bool>(
-              groupValue: _useAsDefault,
-              onChanged: (v) => setState(() => _useAsDefault = v ?? false),
-              child: Column(
+        ],
+      ),
+    );
+  }
+
+  /// Sticky live preview pinned above the scrolling section list. It stays
+  /// mounted and updates on every draft change, and can be collapsed
+  /// because it can eat a phone screen when expanded. Its regions are
+  /// tappable via [HalmashauriReceiptCard.onSectionTap].
+  Widget _previewPanel(AppLocalizations l10n, int paperWidth) {
+    final theme = Theme.of(context);
+    final maxPreviewHeight =
+        (MediaQuery.sizeOf(context).height * 0.28).clamp(150.0, 260.0);
+    return Card(
+      key: const ValueKey('style-preview-panel'),
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(l10n.stylePreviewLabel,
+                      style: theme.textTheme.labelLarge),
+                ),
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 40),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () =>
+                      setState(() => _previewExpanded = !_previewExpanded),
+                  icon: Icon(
+                    _previewExpanded ? Icons.expand_less : Icons.expand_more,
+                    size: 20,
+                  ),
+                  label: Text(_previewExpanded
+                      ? l10n.stylePreviewHide
+                      : l10n.stylePreviewShow),
+                ),
+              ],
+            ),
+          ),
+          if (_previewExpanded) ...[
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxPreviewHeight),
+              child: SingleChildScrollView(
+                key: const ValueKey('style-preview-scroll'),
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: paperWidth <= 58 ? 240 : 300,
+                    ),
+                    child: HalmashauriReceiptCard(
+                      receipt: _sample(l10n),
+                      // In draft mode the preview is pre-sale: grey the QR.
+                      preview: _isDraft,
+                      onSectionTap: _jumpToSection,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              child: Row(
                 children: [
-                  RadioListTile<bool>(
-                    value: false,
-                    title: Text(l10n.styleUseAsDefaultOff),
+                  Expanded(
+                    child: Text(l10n.stylePreviewTapHint,
+                        style: theme.textTheme.bodySmall),
                   ),
-                  RadioListTile<bool>(
-                    value: true,
-                    title: Text(l10n.styleUseAsDefaultOn),
-                  ),
+                  const SizedBox(width: 8),
+                  Text('$paperWidth mm', style: theme.textTheme.bodySmall),
                 ],
               ),
             ),
           ],
-          const SizedBox(height: 8),
-          _group(l10n.styleGroupLayout),
-          _separatorTile(l10n, paperCap),
-          _dividerTile(l10n, paperCap),
-          _group(l10n.styleGroupHeader),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(l10n.styleHeaderEnabled),
-            value: _draft.headerEnabled,
-            onChanged: (v) => _update(_draft.copyWith(headerEnabled: v)),
-          ),
-          _sectionTile(
-            l10n.styleGroupHeader,
-            _draft.header,
-            (v) => _update(_draft.copyWith(header: v)),
-          ),
-          _sectionTile(
-            l10n.styleSectionBusinessName,
-            _draft.businessName,
-            (v) => _update(_draft.copyWith(businessName: v)),
-          ),
-          _titleTile(l10n),
-          _group(l10n.styleGroupReference),
-          _sectionTile(
-            l10n.styleSectionReference,
-            _draft.reference,
-            (v) => _update(_draft.copyWith(reference: v)),
-          ),
-          _sectionTile(
-            l10n.styleSectionDate,
-            _draft.date,
-            (v) => _update(_draft.copyWith(date: v)),
-          ),
-          _sectionTile(
-            l10n.styleSectionVoided,
-            _draft.voided,
-            (v) => _update(_draft.copyWith(voided: v)),
-          ),
-          _group(l10n.styleGroupItems),
-          _sectionTile(
-            l10n.styleSectionItemsHeader,
-            _draft.itemsHeader,
-            (v) => _update(_draft.copyWith(itemsHeader: v)),
-          ),
-          _sectionTile(
-            l10n.styleSectionItemRows,
-            _draft.itemRows,
-            (v) => _update(_draft.copyWith(itemRows: v)),
-          ),
-          _numbersTile(l10n),
-          _group(l10n.styleGroupTotals),
-          _totalTile(l10n),
-          _group(l10n.styleGroupFooter),
-          _sectionTile(
-            l10n.styleSectionParties,
-            _draft.parties,
-            (v) => _update(_draft.copyWith(parties: v)),
-          ),
-          _sectionTile(
-            l10n.styleSectionQr,
-            _draft.qr,
-            (v) => _update(_draft.copyWith(qr: v)),
-          ),
-          _sectionTile(
-            l10n.styleSectionFooter,
-            _draft.footer,
-            (v) => _update(_draft.copyWith(footer: v)),
-          ),
-          const SizedBox(height: 16),
-          OutlinedButton.icon(
-            onPressed: () => _confirmReset(l10n),
-            icon: const Icon(Icons.restart_alt),
-            label: Text(l10n.styleResetDefault),
-          ),
-          const SizedBox(height: 24),
         ],
+      ),
+    );
+  }
+
+  /// Wraps an editor section tile with its scroll anchor and the brief
+  /// highlight overlay used when the preview jumps to it.
+  Widget _tile(ReceiptStyleSection section, Widget tile) {
+    return KeyedSubtree(
+      key: _anchorFor(section),
+      child: _SectionHighlight(
+        section: section,
+        active: _highlighted == section,
+        tick: _highlightTick,
+        child: tile,
       ),
     );
   }
@@ -378,6 +570,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
       );
 
   Widget _sectionTile(
+    ReceiptStyleSection section,
     String label,
     SectionStyle value,
     ValueChanged<SectionStyle> onChanged,
@@ -385,6 +578,8 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     final l10n = AppLocalizations.of(context)!;
     return Card(
       child: ExpansionTile(
+        key: ValueKey('style-section-${section.name}'),
+        controller: _controllerFor(section),
         title: Text(label),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
@@ -404,9 +599,11 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     );
   }
 
-  Widget _titleTile(AppLocalizations l10n) {
+  Widget _titleTile(ReceiptStyleSection section, AppLocalizations l10n) {
     return Card(
       child: ExpansionTile(
+        key: ValueKey('style-section-${section.name}'),
+        controller: _controllerFor(section),
         title: Text(l10n.styleSectionTitle),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
@@ -444,10 +641,12 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     );
   }
 
-  Widget _numbersTile(AppLocalizations l10n) {
+  Widget _numbersTile(ReceiptStyleSection section, AppLocalizations l10n) {
     final s = _draft.numbers;
     return Card(
       child: ExpansionTile(
+        key: ValueKey('style-section-${section.name}'),
+        controller: _controllerFor(section),
         title: Text(l10n.styleSectionNumbers),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
@@ -484,10 +683,12 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     );
   }
 
-  Widget _totalTile(AppLocalizations l10n) {
+  Widget _totalTile(ReceiptStyleSection section, AppLocalizations l10n) {
     final t = _draft.total;
     return Card(
       child: ExpansionTile(
+        key: ValueKey('style-section-${section.name}'),
+        controller: _controllerFor(section),
         title: Text(l10n.styleSectionTotal),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
@@ -662,10 +863,13 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     );
   }
 
-  Widget _separatorTile(AppLocalizations l10n, int paperCap) {
+  Widget _separatorTile(
+      ReceiptStyleSection section, AppLocalizations l10n, int paperCap) {
     final s = _draft.separator;
     return Card(
       child: ExpansionTile(
+        key: ValueKey('style-section-${section.name}'),
+        controller: _controllerFor(section),
         title: Text(l10n.styleSectionSeparator),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
@@ -703,10 +907,13 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     );
   }
 
-  Widget _dividerTile(AppLocalizations l10n, int paperCap) {
+  Widget _dividerTile(
+      ReceiptStyleSection section, AppLocalizations l10n, int paperCap) {
     final d = _draft.maelezoDivider;
     return Card(
       child: ExpansionTile(
+        key: ValueKey('style-section-${section.name}'),
+        controller: _controllerFor(section),
         title: Text(l10n.styleSectionDivider),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
@@ -779,6 +986,89 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
           Text(l10n.styleCountCapped(max),
               style: Theme.of(context).textTheme.bodySmall),
       ],
+    );
+  }
+}
+
+/// Brief flash over the section the preview jumped to. Starts at full
+/// strength on every jump (a [tick] bump restarts it, so tapping the same
+/// preview region twice flashes again), fades out over ~1.4 s and then
+/// removes its overlay so the tile is left exactly as it was.
+class _SectionHighlight extends StatefulWidget {
+  final ReceiptStyleSection section;
+  final bool active;
+  final int tick;
+  final Widget child;
+
+  const _SectionHighlight({
+    required this.section,
+    required this.active,
+    required this.tick,
+    required this.child,
+  });
+
+  @override
+  State<_SectionHighlight> createState() => _SectionHighlightState();
+}
+
+class _SectionHighlightState extends State<_SectionHighlight>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _controller.forward(from: 0);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SectionHighlight oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && (!oldWidget.active || widget.tick != oldWidget.tick)) {
+      _controller.forward(from: 0);
+    } else if (!widget.active && oldWidget.active) {
+      _controller.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.child,
+      builder: (context, child) {
+        if (!widget.active || _controller.isCompleted) return child!;
+        final color = Theme.of(context).colorScheme.primary;
+        return Stack(
+          children: [
+            child!,
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Opacity(
+                  key: ValueKey('style-highlight-${widget.section.name}'),
+                  opacity: 1 - _controller.value,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      color: color.withValues(alpha: 0.16),
+                      border: Border.all(color: color, width: 2),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

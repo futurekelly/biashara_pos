@@ -3,7 +3,7 @@
 **Date:** 4 December 2026
 **Build state:** v1 candidate · Android-first · offline-only (SQLite/Drift)
 **Primary client use:** Halmashauri-style payment receipts (STAKABADHI YA MALIPO)
-**Current verification:** `flutter analyze` 0 issues · `flutter test` 194/194 passing
+**Current verification:** `flutter analyze` 0 issues · `flutter test` 237/237 passing
 
 ---
 
@@ -27,7 +27,7 @@ The app is already built through Stage 2 (Halmashauri-first) and includes:
   printer settings, backup/restore/CSV.
 - PIN + recovery code + biometrics, onboarding (welcome, register, create PIN,
   loading).
-- Database schema **v7** with migrations and demo-data isolation.
+- Database schema **v8** with migrations and demo-data isolation.
 
 ### Working build configuration (must be preserved)
 
@@ -391,6 +391,47 @@ draft (rate, qty, amount, receiver, payer) and a **Receipt appearance** entry
 
 ---
 
+### 2.12 Tap-to-edit preview -- Kelvin's 27 Dec item 1 (27 December 2026)
+
+The receipt style editor now pins a live preview at the top and lets the
+user tap the receipt to jump straight to the section they want to change.
+
+- **Sticky live preview** (`receipt_style_screen.dart`): pinned above the
+  scrolling section list in all three modes (Settings default, per-sale
+  tune, draft from the verify sheet). It updates on every draft change,
+  is height-capped (28% of screen height, 150-260 px) and can be collapsed
+  to one header row ("Hide preview" / "Show preview") when it eats the
+  screen on a phone.
+- **Tappable regions**: `HalmashauriReceiptCard` takes an optional
+  `onSectionTap`. Each region (header, business name, separator, title,
+  reference, date, voided, items header, divider, item rows, numbers,
+  total, parties, QR, footer) reports its `ReceiptStyleSection`
+  (`receipt_style.dart`, printed top-to-bottom order). Read-only cards
+  pass no callback, so their widget tree is unchanged.
+- **Jump behaviour**: tapping a region expands that section's tile,
+  scrolls it into view and flashes a brief highlight (about 1.4 s).
+  From the verify sheet, tapping a preview region opens the draft editor
+  with `initialSection:` set, landed on that section; taps on margins
+  still open the editor at the top.
+- **Receipt order**: editor tiles are ordered top-to-bottom like the
+  printed receipt. The old "Lines" group is gone (separator sits after
+  business name, divider after the Maelezo header); groups are Header,
+  Reference, Items, Totals, Footer.
+- **Semantics unchanged**: draft/freeze/use-as-default logic, Save/Cancel,
+  per-sale freezing and preview placeholders (PREVIEW / HAKIKI, greyed QR)
+  are untouched. No schema change.
+- **l10n:** +3 keys EN/SW (`stylePreviewTapHint`, `stylePreviewHide`,
+  `stylePreviewShow`); dead `styleGroupLayout` removed.
+- **Tests:** +6 -- 5 in `receipt_style_editor_test.dart` (sticky preview +
+  live update, tap-to-section scroll/expand/highlight, collapse/show,
+  per-sale entry point, section-order invariant) and 1 in
+  `fast_mode_test.dart` (verify-sheet region tap opens the draft editor
+  landed on that section). Existing editor/Fast Mode tests now target the
+  editor scroll view by key (`style-editor-scroll`).
+- **Verification:** `flutter analyze` 0 issues, `flutter test` 237/237.
+
+---
+
 ## 3. Decisions locked in
 
 - The client’s primary workflow is **Halmashauri payment receipts**, not generic
@@ -544,7 +585,7 @@ emulator install, clear the app data:
 - [x] Source backup created
 - [x] Baseline analyze/tests green
 - [x] Feature A — welcome guide, progress, Skip, EN/SW, PIN optional
-- [x] Automated tests green (194/194)
+- [x] Automated tests green (237/237)
 - [x] Emulator smoke check of the update
 - [ ] Full manual walkthrough of all five pages / dark mode / back behavior
 - [x] Feature C — celebration
@@ -557,3 +598,4 @@ emulator install, clear the app data:
 - [x] x86_64 release installed on the Pixel emulator (icon + label confirmed)
 - [ ] Install the arm64 release on the real phone
 - [x] Clean ZIP export (biashara-pos-v1-2026-12-04.zip)
+- [x] 27 Dec item 1 -- tap-to-edit preview (sticky preview, tappable regions, receipt-order sections)

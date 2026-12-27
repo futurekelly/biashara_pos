@@ -74,6 +74,14 @@ Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
+/// The draft style editor's scrolling section list. The editor's sticky
+/// preview has its own inner scroll view above it, so tests target the
+/// section list by key instead of `Scrollable.first`.
+final Finder _styleEditorScrollable = find.descendant(
+  of: find.byKey(const ValueKey('style-editor-scroll')),
+  matching: find.byType(Scrollable),
+);
+
 void main() {
   group('shell gating', () {
     testWidgets('Halmashauri shows only Bidhaa, Risiti, Mipangilio',
@@ -631,7 +639,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.text('Separator lines'),
         300,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: _styleEditorScrollable,
       );
       await tester.tap(find.text('Separator lines'));
       await tester.pumpAndSettle();
@@ -642,6 +650,64 @@ void main() {
       await tester.pumpAndSettle();
 
       // Back in the verify sheet; business default untouched.
+      expect(find.text('Verify and print'), findsOneWidget);
+      expect((await db.getBusiness())!.receiptStyleJson, before);
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('tapping a preview region opens the draft editor on that section',
+        (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+
+      // Tap the JUMLA region on the verify sheet's live preview.
+      final totalRegion =
+          find.byKey(const ValueKey('style-preview-region-total'));
+      await _scrollTo(tester, totalRegion);
+      await tester.ensureVisible(totalRegion);
+      await tester.pumpAndSettle();
+      await tester.tap(totalRegion);
+      await tester.pumpAndSettle();
+
+      // The draft editor opened already landed on the JUMLA line section.
+      expect(find.text('Receipt style'), findsOneWidget);
+      final totalTile = find.byKey(const ValueKey('style-section-total'));
+      expect(
+        tester.widget<ExpansionTile>(totalTile).controller!.isExpanded,
+        isTrue,
+      );
+      final viewport =
+          tester.getRect(find.byKey(const ValueKey('style-editor-scroll')));
+      final header = tester.getRect(
+        find.descendant(of: totalTile, matching: find.text('JUMLA line')),
+      );
+      expect(header.top, greaterThanOrEqualTo(viewport.top - 1));
+      expect(header.bottom, lessThanOrEqualTo(viewport.bottom + 1));
+
+      // Regions inside the draft editor's sticky preview jump as well.
+      final footerRegion =
+          find.byKey(const ValueKey('style-preview-region-footer'));
+      await tester.ensureVisible(footerRegion);
+      await tester.pumpAndSettle();
+      await tester.tap(footerRegion);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ExpansionTile>(
+                find.byKey(const ValueKey('style-section-footer')))
+            .controller!
+            .isExpanded,
+        isTrue,
+      );
+
+      // Draft semantics unchanged: Save returns to the verify sheet and
+      // the business default was never touched.
+      final before = (await db.getBusiness())!.receiptStyleJson;
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
       expect(find.text('Verify and print'), findsOneWidget);
       expect((await db.getBusiness())!.receiptStyleJson, before);
       await closeTestDb(tester, db);
@@ -661,7 +727,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.text('Separator lines'),
         300,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: _styleEditorScrollable,
       );
       await tester.tap(find.text('Separator lines'));
       await tester.pumpAndSettle();
@@ -703,14 +769,14 @@ void main() {
       await tester.scrollUntilVisible(
         find.text('This and future receipts'),
         300,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: _styleEditorScrollable,
       );
       await tester.tap(find.text('This and future receipts'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text('Separator lines'),
         300,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: _styleEditorScrollable,
       );
       await tester.tap(find.text('Separator lines'));
       await tester.pumpAndSettle();

@@ -7,7 +7,7 @@ English + Kiswahili, TSh currency.
 The client's primary workflow is **Halmashauri payment receipts**
 (`STAKABADHI YA MALIPO`), with a regular retail sale flow available alongside it.
 
-**Status: v1.0.4** · `flutter analyze` 0 issues · Fast Mode + preview/draft editor · `flutter test` 231/231 passing
+**Status: v1.0.4** · `flutter analyze` 0 issues · Fast Mode + preview/draft editor · `flutter test` 237/237 passing
 
 ---
 
@@ -50,7 +50,7 @@ The client's primary workflow is **Halmashauri payment receipts**
 | Framework | Flutter 3.50.1 / Dart 3.14.0 |
 | State | Riverpod |
 | Routing | GoRouter |
-| Database | Drift (SQLite), schema **v7** |
+| Database | Drift (SQLite), schema **v8** |
 | Localization | ARB + `flutter gen-l10n` (en, sw) |
 | Printing | `pos_universal_printer` 0.2.11 + local Android fork |
 | PDF | `pdf` + `printing` |
@@ -138,15 +138,16 @@ lib/
   l10n/          ARB sources + generated delegates
 packages/
   pos_universal_printer_android/   local Android printer plugin fork
-test/                             194 tests
+test/                             237 tests
 tool/generate_bpos_icons.ps1      launcher icon generator
 ```
 
 ### Database
 
-Schema **v7**. Migrations are additive and tested from v1 → v7:
+Schema **v8**. Migrations are additive and tested from v1 → v8:
 `businesses.receiptStyleJson` and `sales.receiptStyleJson` were added in v6,
-and v7 backfills the default style onto any sale still holding NULL.
+v7 backfills the default style onto any sale still holding NULL, and v8 adds
+`businesses.lastPrinterName` / `lastPrinterAddress` for printer memory.
 
 Every sale stores a **frozen, non-NULL style** at creation (business and
 standard templates alike). Style resolution is therefore: frozen sale style →
@@ -173,8 +174,9 @@ historical receipt.
 - Fiscalization is Phase 2; the app never fabricates fiscal data or claims.
 - The latest style options still need a 58 mm / 80 mm print check on the
   client's printer (`GS !` size support varies by model).
-- The in-app printer connection is not auto-restored after an app restart;
-  reconnect in Settings → Printer.
+- Fast Mode remembers the last printer (`businesses.lastPrinterName` /
+  `lastPrinterAddress`, schema v8) and reconnects to it before printing; the
+  connection is not kept alive in the background across restarts.
 
 ---
 

@@ -80,13 +80,38 @@ Future<void> _openEditor(
   await tester.pumpAndSettle();
 }
 
-/// Scrolls the editor's lazy ListView until [finder] is built and visible.
+/// The editor's scrolling section list. The sticky preview has its own
+/// inner scroll view above it, so tests target the section list by key.
+final Finder _editorScrollable = find.descendant(
+  of: find.byKey(const ValueKey('style-editor-scroll')),
+  matching: find.byType(Scrollable),
+);
+
+Finder _region(String name) =>
+    find.byKey(ValueKey('style-preview-region-$name'));
+
+Finder _section(String name) => find.byKey(ValueKey('style-section-$name'));
+
+bool _isExpanded(WidgetTester tester, String name) =>
+    tester.widget<ExpansionTile>(_section(name)).controller!.isExpanded;
+
+/// Scrolls the editor's section list until [finder] is visible.
 Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
   await tester.scrollUntilVisible(
     finder,
     300,
-    scrollable: find.byType(Scrollable).first,
+    scrollable: _editorScrollable,
   );
+  await tester.pumpAndSettle();
+}
+
+/// Scrolls the sticky preview to the region, taps it, and lets the jump
+/// (expand + scroll + highlight fade) settle.
+Future<void> _tapPreviewRegion(WidgetTester tester, String name) async {
+  final region = _region(name);
+  await tester.ensureVisible(region);
+  await tester.pumpAndSettle();
+  await tester.tap(region);
   await tester.pumpAndSettle();
 }
 
@@ -210,6 +235,167 @@ void main() {
     final business = await db.getBusiness();
     expect(ReceiptStyle.decode(business!.receiptStyleJson),
         ReceiptStyle.halmashauriDefault());
+    await closeTestDb(tester, db);
+  });
+
+  testWidgets('sticky preview stays pinned and updates live', (tester) async {
+    final db = await _business(await openTestDb());
+    await _openEditor(tester, db);
+    expect(tester.takeException(), isNull);
+    final preview = find.byType(HalmashauriReceiptCard);
+    final panel = find.byKey(const ValueKey('style-preview-panel'));
+    expect(preview, findsOneWidget);
+    expect(panel, findsOneWidget);
+    final pinnedPanel = tester.getRect(panel);
+    final pinnedCard = tester.getRect(preview);
+    double listOffset() =>
+        tester.state<ScrollableState>(_editorScrollable).position.pixels;
+
+    // Scroll the section list down: the list actually moves while the
+    // sticky panel and the preview card inside it stay exactly where they
+    // were (the pinned thing is the panel, not the scrollable card content).
+    await tester.drag(_editorScrollable, const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(listOffset(), greaterThan(0));
+    expect(preview, findsOneWidget);
+    expect(tester.getRect(panel), pinnedPanel);
+    expect(tester.getRect(preview), pinnedCard);
+
+    // Back to the top: tap the separator region, expand and bump the
+    // count once. The tap helper scrolls the preview's own height-capped
+    // viewport so the region is reachable (that legitimately shifts the
+    // card content inside the viewport); the pinned panel must not move.
+    await tester.drag(_editorScrollable, const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(listOffset(), 0);
+    await _tapPreviewRegion(tester, 'separator');
+    expect(_isExpanded(tester, 'separator'), isTrue);
+    expect(tester.getRect(panel), pinnedPanel);
+    final jumpedCardTop = tester.getRect(preview).top;
+
+    // Bump the separator count once: the preview reflects the draft live,
+    // and neither the jump nor the rebuild moves the preview card.
+    final add = find.byIcon(Icons.add_circle_outline).first;
+    await _scrollTo(tester, add);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(listOffset(), greaterThan(0));
+    expect(
+      find.descendant(of: preview, matching: find.text('*' * 39)),
+      findsOneWidget,
+    );
+    expect(tester.getRect(panel), pinnedPanel);
+    expect(tester.getRect(preview).top, jumpedCardTop);
+    await closeTestDb(tester, db);
+  });
+
+  testWidgets('tapping a preview region jumps to and highlights its section',
+      (tester) async {
+    final db = await _business(await openTestDb());
+    await _openEditor(tester, db);
+
+    final region = _region('qr');
+    await tester.ensureVisible(region);
+    await tester.pumpAndSettle();
+    await tester.tap(region);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    // Expanded and highlighted right away.
+    expect(_isExpanded(tester, 'qr'), isTrue);
+    expect(find.byKey(const ValueKey('style-highlight-qr')), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    // The highlight is brief and then removed.
+    expect(find.byKey(const ValueKey('style-highlight-qr')), findsNothing);
+    // The section landed inside the scrolling list viewport.
+    final viewport =
+        tester.getRect(find.byKey(const ValueKey('style-editor-scroll')));
+    final header = tester.getRect(
+      find.descendant(of: _section('qr'), matching: find.text('QR code')),
+    );
+    expect(header.top, greaterThanOrEqualTo(viewport.top - 1));
+    expect(header.bottom, lessThanOrEqualTo(viewport.bottom + 1));
+
+    // Tapping the same preview region again flashes the highlight again.
+    await tester.tap(_region('qr'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.byKey(const ValueKey('style-highlight-qr')), findsOneWidget);
+    await tester.pumpAndSettle();
+    await closeTestDb(tester, db);
+  });
+
+  testWidgets('the sticky preview can be collapsed and shown again',
+      (tester) async {
+    final db = await _business(await openTestDb());
+    await _openEditor(tester, db);
+    expect(find.byType(HalmashauriReceiptCard), findsOneWidget);
+
+    await tester.tap(find.text('Hide preview'));
+    await tester.pumpAndSettle();
+    expect(find.byType(HalmashauriReceiptCard), findsNothing);
+
+    await tester.tap(find.text('Show preview'));
+    await tester.pumpAndSettle();
+    expect(find.byType(HalmashauriReceiptCard), findsOneWidget);
+    await closeTestDb(tester, db);
+  });
+
+  testWidgets('per-sale editor: preview taps jump, per-sale save still freezes',
+      (tester) async {
+    final db = await _business(await openTestDb());
+    final saleId = await _recordSale(db);
+    await _openEditor(tester, db, saleId: saleId);
+    expect(tester.takeException(), isNull);
+
+    await _tapPreviewRegion(tester, 'numbers');
+    expect(_isExpanded(tester, 'numbers'), isTrue);
+    // Jumping did not change the data or semantics: Save still writes this
+    // sale only, and the business default stays untouched.
+    await _save(tester);
+    final sale = await SaleRepository(db).getById(saleId);
+    expect(ReceiptStyle.decode(sale!.receiptStyleJson),
+        ReceiptStyle.halmashauriDefault());
+    final business = await db.getBusiness();
+    expect(ReceiptStyle.decode(business!.receiptStyleJson),
+        ReceiptStyle.halmashauriDefault());
+    await closeTestDb(tester, db);
+  });
+
+  testWidgets('editor sections follow the printed receipt order',
+      (tester) async {
+    final db = await _business(await openTestDb());
+    await _openEditor(tester, db);
+
+    // The enum itself is the printed top-to-bottom order.
+    expect(
+      ReceiptStyleSection.values.map((s) => s.name).toList(),
+      const [
+        'header',
+        'businessName',
+        'separator',
+        'title',
+        'reference',
+        'date',
+        'voided',
+        'itemsHeader',
+        'divider',
+        'itemRows',
+        'numbers',
+        'total',
+        'parties',
+        'qr',
+        'footer',
+      ],
+    );
+    // The editor lists its tiles in exactly that order.
+    var previousTop = double.negativeInfinity;
+    for (final section in ReceiptStyleSection.values) {
+      final top = tester.getRect(_section(section.name)).top;
+      expect(top, greaterThan(previousTop),
+          reason: '${section.name} should appear after the previous section');
+      previousTop = top;
+    }
     await closeTestDb(tester, db);
   });
 }

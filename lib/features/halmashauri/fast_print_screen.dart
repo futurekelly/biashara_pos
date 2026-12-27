@@ -176,13 +176,14 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
     );
   }
 
-  Future<void> _openStyleEditor() async {
+  Future<void> _openStyleEditor([ReceiptStyleSection? initialSection]) async {
     final l10n = AppLocalizations.of(context)!;
     final result = await Navigator.of(context).push<ReceiptStyleEditResult>(
       MaterialPageRoute(
         builder: (context) => ReceiptStyleScreen(
           draftMode: true,
           previewBuilder: (style) => _previewReceipt(style, l10n),
+          initialSection: initialSection,
         ),
       ),
     );
@@ -467,7 +468,7 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
                 ),
               ),
               TextButton.icon(
-                onPressed: _busy ? null : _openStyleEditor,
+                onPressed: _busy ? null : () => _openStyleEditor(),
                 icon: const Icon(Icons.palette_outlined, size: 18),
                 label: Text(l10n.fastStyleButton),
               ),
@@ -475,10 +476,14 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
           ),
           const SizedBox(height: 4),
           GestureDetector(
-            onTap: _busy ? null : _openStyleEditor,
+            onTap: _busy ? null : () => _openStyleEditor(),
             child: HalmashauriReceiptCard(
               receipt: preview,
               preview: true,
+              // Tapping a receipt region opens the draft editor already
+              // landed on that section; the outer tap is the fallback for
+              // taps on margins and gaps.
+              onSectionTap: _busy ? null : _openStyleEditor,
             ),
           ),
           const SizedBox(height: 20),

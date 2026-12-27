@@ -804,6 +804,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stylePreviewLabel => 'Live preview';
 
   @override
+  String get stylePreviewTapHint => 'Tap a part of the preview to edit it.';
+
+  @override
+  String get stylePreviewHide => 'Hide preview';
+
+  @override
+  String get stylePreviewShow => 'Show preview';
+
+  @override
   String get styleUseAsDefault => 'Use as default for future receipts';
 
   @override
@@ -907,9 +916,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get styleSectionFooter => 'MWISHO footer';
-
-  @override
-  String get styleGroupLayout => 'Lines';
 
   @override
   String get styleGroupHeader => 'Header';

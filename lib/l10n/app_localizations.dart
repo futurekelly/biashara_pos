@@ -1640,6 +1640,24 @@ abstract class AppLocalizations {
   /// **'Live preview'**
   String get stylePreviewLabel;
 
+  /// No description provided for @stylePreviewTapHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a part of the preview to edit it.'**
+  String get stylePreviewTapHint;
+
+  /// No description provided for @stylePreviewHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide preview'**
+  String get stylePreviewHide;
+
+  /// No description provided for @stylePreviewShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show preview'**
+  String get stylePreviewShow;
+
   /// No description provided for @styleUseAsDefault.
   ///
   /// In en, this message translates to:
@@ -1849,12 +1867,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'MWISHO footer'**
   String get styleSectionFooter;
-
-  /// No description provided for @styleGroupLayout.
-  ///
-  /// In en, this message translates to:
-  /// **'Lines'**
-  String get styleGroupLayout;
 
   /// No description provided for @styleGroupHeader.
   ///

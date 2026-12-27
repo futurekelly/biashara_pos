@@ -36,6 +36,30 @@ enum SeparatorChar {
 
 enum DividerStyle { none, dotted, dashed, solid }
 
+/// Receipt regions in printed top-to-bottom order.
+///
+/// The live preview wraps each region in a tap target that maps to one
+/// editor section; the style editor lists its sections in this same order
+/// so the list reads like the paper receipt. Only styling lives here;
+/// the data (Kumb. Na., Na., totals, QR payload) is never derived from it.
+enum ReceiptStyleSection {
+  header,
+  businessName,
+  separator,
+  title,
+  reference,
+  date,
+  voided,
+  itemsHeader,
+  divider,
+  itemRows,
+  numbers,
+  total,
+  parties,
+  qr,
+  footer,
+}
+
 /// One section's style.
 class SectionStyle {
   final ReceiptFont font;

@@ -804,6 +804,15 @@ class AppLocalizationsSw extends AppLocalizations {
   String get stylePreviewLabel => 'Hakiki ya papo hapo';
 
   @override
+  String get stylePreviewTapHint => 'Gusa sehemu ya hakiki ili kuihariri.';
+
+  @override
+  String get stylePreviewHide => 'Ficha hakiki';
+
+  @override
+  String get stylePreviewShow => 'Onyesha hakiki';
+
+  @override
   String get styleUseAsDefault => 'Tumia kama chaguo-msingi kwa risiti zijazo';
 
   @override
@@ -907,9 +916,6 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get styleSectionFooter => 'Kumbukumbu ya MWISHO';
-
-  @override
-  String get styleGroupLayout => 'Mistari';
 
   @override
   String get styleGroupHeader => 'Kichwa';

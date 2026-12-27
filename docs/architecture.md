@@ -1,6 +1,6 @@
 # Biashara POS — Architecture Map
 
-**Status:** v1.0.4 · schema v8 · Fast Mode + preview/draft editor · Flutter 3.50.1 / Dart 3.14
+**Status:** v1.0.4 · schema v8 · Fast Mode + preview/draft editor (tap-to-edit preview) · Flutter 3.50.1 / Dart 3.14
 **Purpose:** the map every session reads first. Paths are relative to the repo root.
 Update this file when a structural fact changes (new table, new renderer, new gate).
 
@@ -84,6 +84,16 @@ There is a **central gate** now: `halmashauriModeProvider`
   - Draft editor mode: `ReceiptStyleScreen(draftMode: true, previewBuilder:)`
     returns `ReceiptStyleEditResult.saved`; nothing persists unless “this
     and future receipts”.
+- `features/settings/receipt_style_screen.dart` — live preview pinned at
+  the top in all three modes (draft, Settings default, per-sale), height-
+  capped on small screens and collapsible. Tapping a preview region
+  expands, scrolls to and briefly highlights its section. Sections are
+  listed in printed top-to-bottom order (`ReceiptStyleSection` in
+  `receipt_style.dart`). `initialSection:` lets the verify sheet open the
+  draft editor landed on the tapped region (its preview passes
+  `HalmashauriReceiptCard.onSectionTap`); `HalmashauriReceiptCard` wraps
+  each region as `style-preview-region-<name>` only when that callback is
+  set, so read-only cards are unchanged.
 - `app_shell.dart` — 3 tabs for Halmashauri (`/home`, `/receipts`,
   `/settings`); `app_router.dart` redirects `/sale` and `/receipt-success`
   to `/home` **after** the PIN gate.
@@ -198,22 +208,23 @@ One file. Infrastructure providers (`databaseProvider`, repositories,
 
 ---
 
-## 9. Test map (206 tests)
+## 9. Test map (237 tests)
 
 | Area | File(s) |
 |---|---|
 | Style model / JSON / words | `test/receipt_style_test.dart` |
 | Frozen-style rule (v7) | `test/receipt_style_freeze_test.dart` |
 | Renderers, GS ! bytes, title, words, font test | `test/receipt_style_render_test.dart` |
-| Editor save/cancel/per-sale/reset | `test/receipt_style_editor_test.dart` |
-| Migrations v1→v7 | `test/migration_test.dart` |
+| Editor save/cancel/per-sale/reset, sticky live preview, tap-to-section, section order | `test/receipt_style_editor_test.dart` |
+| Fast Mode: shell gating, verify sheet, preview, draft editor, region tap | `test/fast_mode_test.dart` |
+| Migrations v1→v8 | `test/migration_test.dart` |
 | Thermal receipt text / QR / barcode | `test/escpos_receipt_test.dart`, `test/halmashauri_receipt_test.dart` |
 | PDF / fonts | `test/pdf_receipt_test.dart`, `test/pdf_fonts_test.dart` |
 | Printer service/state | `test/printer_service_test.dart` |
 | Sale flow + nav + non-regression | `test/widget_test.dart`, `test/sell_overflow_test.dart`, `test/remove_demo_data_test.dart`, `test/settings_discount_test.dart`, `test/dashboard_currency_test.dart` |
 | Overflows | `test/onboarding_overflow_test.dart`, `test/printer_settings_overflow_test.dart` |
 
-Run: `flutter analyze` (0 issues) · `flutter test` (206).
+Run: `flutter analyze` (0 issues) · `flutter test` (237).
 
 ---
 

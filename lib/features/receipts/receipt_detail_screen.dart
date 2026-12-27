@@ -476,11 +476,31 @@ class HalmashauriReceiptCard extends StatelessWidget {
   /// mistaken for a real, scannable receipt.
   final bool preview;
 
+  /// Optional tap handler for the style editor's live preview: every
+  /// editable region of the receipt is wrapped in its own tap target and
+  /// reports the [ReceiptStyleSection] it belongs to. Null on read-only
+  /// cards (receipt detail), so those keep their exact widget tree.
+  final ValueChanged<ReceiptStyleSection>? onSectionTap;
+
   const HalmashauriReceiptCard({
     required this.receipt,
     this.preview = false,
+    this.onSectionTap,
     super.key,
   });
+
+  /// Wraps a receipt region in a tap target keyed by its editor section.
+  /// Returns [child] untouched when nobody is listening for taps.
+  Widget _region(ReceiptStyleSection section, Widget child) {
+    final onTap = onSectionTap;
+    if (onTap == null) return child;
+    return GestureDetector(
+      key: ValueKey('style-preview-region-${section.name}'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onTap(section),
+      child: child,
+    );
+  }
 
   /// Maps a section style to Flutter text metrics. The card is a preview
   /// of the printed page, so the style is applied here too — otherwise
@@ -572,183 +592,252 @@ class HalmashauriReceiptCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (style.headerEnabled) ...[
-              if ((receipt.businessAddress ?? '').trim().isNotEmpty)
-                Text(receipt.businessAddress!.trim(),
-                    textAlign: _align(style.header),
-                    style: _textStyle(style.header)),
-              if ((receipt.businessPhone ?? '').trim().isNotEmpty)
-                Text(receipt.businessPhone!.trim(),
-                    textAlign: _align(style.header),
-                    style: _textStyle(style.header)),
-              if ((receipt.tin ?? '').trim().isNotEmpty)
-                Text('TIN: ${receipt.tin!.trim()}',
-                    textAlign: _align(style.header),
-                    style: _textStyle(style.header)),
-            ],
-            Text(
-              receipt.businessName.toUpperCase(),
-              textAlign: _align(style.businessName),
-              style: _textStyle(style.businessName),
+            if (style.headerEnabled)
+              _region(
+                ReceiptStyleSection.header,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if ((receipt.businessAddress ?? '').trim().isNotEmpty)
+                      Text(receipt.businessAddress!.trim(),
+                          textAlign: _align(style.header),
+                          style: _textStyle(style.header)),
+                    if ((receipt.businessPhone ?? '').trim().isNotEmpty)
+                      Text(receipt.businessPhone!.trim(),
+                          textAlign: _align(style.header),
+                          style: _textStyle(style.header)),
+                    if ((receipt.tin ?? '').trim().isNotEmpty)
+                      Text('TIN: ${receipt.tin!.trim()}',
+                          textAlign: _align(style.header),
+                          style: _textStyle(style.header)),
+                  ],
+                ),
+              ),
+            _region(
+              ReceiptStyleSection.businessName,
+              Text(
+                receipt.businessName.toUpperCase(),
+                textAlign: _align(style.businessName),
+                style: _textStyle(style.businessName),
+              ),
             ),
             const SizedBox(height: 4),
-            Text(
-              _separatorText(),
-              textAlign: _alignOf(style.separator.align),
-              style: TextStyle(
-                fontSize: 12,
-                color: black,
-                fontWeight:
-                    style.separator.bold ? FontWeight.w700 : FontWeight.w400,
-              ),
-            ),
-            Text(
-              style.resolvedTitle,
-              textAlign: _align(style.title),
-              style: _textStyle(style.title),
-            ),
-            const SizedBox(height: 8),
-            if (style.reference.align == ReceiptAlign.center) ...[
-              Text('Na.',
-                  textAlign: TextAlign.center,
-                  style: _textStyle(style.reference)),
-              Text(receipt.naRef ?? '',
-                  textAlign: TextAlign.center,
-                  style: _textStyle(style.reference)),
-              Text('Kumb. Na.',
-                  textAlign: TextAlign.center,
-                  style: _textStyle(style.reference)),
-              Text(receipt.kumbNo ?? '',
-                  textAlign: TextAlign.center,
-                  style: _textStyle(style.reference)),
-            ] else ...[
-              _halRow('Na.', receipt.naRef ?? '',
-                  _textStyle(style.reference), _textStyle(style.reference)),
-              _halRow('Kumb. Na.', receipt.kumbNo ?? '',
-                  _textStyle(style.reference), _textStyle(style.reference)),
-            ],
-            _halRow('Tarehe:', formatReceiptDateTime(receipt.date),
-                _textStyle(style.date), _textStyle(style.date)),
-            if (receipt.status == 'voided')
+            _region(
+              ReceiptStyleSection.separator,
               Text(
-                'VOIDED',
-                textAlign: _align(style.voided),
-                style: _textStyle(style.voided),
-              ),
-            const Divider(color: Colors.black26),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Maelezo', style: _textStyle(style.itemsHeader)),
-                Text('Kiasi (TZS)', style: _textStyle(style.itemsHeader)),
-              ],
-            ),
-            if (_dividerText() != null)
-              Text(
-                _dividerText()!,
+                _separatorText(),
+                textAlign: _alignOf(style.separator.align),
                 style: TextStyle(
                   fontSize: 12,
                   color: black,
-                  fontWeight: style.maelezoDivider.bold
-                      ? FontWeight.w700
-                      : FontWeight.w400,
+                  fontWeight:
+                      style.separator.bold ? FontWeight.w700 : FontWeight.w400,
+                ),
+              ),
+            ),
+            _region(
+              ReceiptStyleSection.title,
+              Text(
+                style.resolvedTitle,
+                textAlign: _align(style.title),
+                style: _textStyle(style.title),
+              ),
+            ),
+            const SizedBox(height: 8),
+            _region(
+              ReceiptStyleSection.reference,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (style.reference.align == ReceiptAlign.center) ...[
+                    Text('Na.',
+                        textAlign: TextAlign.center,
+                        style: _textStyle(style.reference)),
+                    Text(receipt.naRef ?? '',
+                        textAlign: TextAlign.center,
+                        style: _textStyle(style.reference)),
+                    Text('Kumb. Na.',
+                        textAlign: TextAlign.center,
+                        style: _textStyle(style.reference)),
+                    Text(receipt.kumbNo ?? '',
+                        textAlign: TextAlign.center,
+                        style: _textStyle(style.reference)),
+                  ] else ...[
+                    _halRow('Na.', receipt.naRef ?? '',
+                        _textStyle(style.reference),
+                        _textStyle(style.reference)),
+                    _halRow('Kumb. Na.', receipt.kumbNo ?? '',
+                        _textStyle(style.reference),
+                        _textStyle(style.reference)),
+                  ],
+                ],
+              ),
+            ),
+            _region(
+              ReceiptStyleSection.date,
+              _halRow('Tarehe:', formatReceiptDateTime(receipt.date),
+                  _textStyle(style.date), _textStyle(style.date)),
+            ),
+            if (receipt.status == 'voided')
+              _region(
+                ReceiptStyleSection.voided,
+                Text(
+                  'VOIDED',
+                  textAlign: _align(style.voided),
+                  style: _textStyle(style.voided),
+                ),
+              ),
+            const Divider(color: Colors.black26),
+            _region(
+              ReceiptStyleSection.itemsHeader,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Maelezo', style: _textStyle(style.itemsHeader)),
+                  Text('Kiasi (TZS)', style: _textStyle(style.itemsHeader)),
+                ],
+              ),
+            ),
+            if (_dividerText() != null)
+              _region(
+                ReceiptStyleSection.divider,
+                Text(
+                  _dividerText()!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: black,
+                    fontWeight: style.maelezoDivider.bold
+                        ? FontWeight.w700
+                        : FontWeight.w400,
+                  ),
                 ),
               ),
             const SizedBox(height: 4),
             for (final line in receipt.lines) ...[
-              Text(line.name, style: _textStyle(style.itemRows)),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: Text('Number',
-                        style: _textStyle(style.numbers.copyWith(bold: true))),
-                  ),
-                  Expanded(
-                    flex: 3,
-                    child: Text('Kiwango',
-                        textAlign: TextAlign.right,
-                        style: _textStyle(style.numbers.copyWith(bold: true))),
-                  ),
-                  Expanded(
-                    flex: 3,
-                    child: Text('Kiasi',
-                        textAlign: TextAlign.right,
-                        style: _textStyle(style.numbers.copyWith(bold: true))),
-                  ),
-                ],
+              _region(
+                ReceiptStyleSection.itemRows,
+                Text(line.name, style: _textStyle(style.itemRows)),
               ),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: Text('${line.qty}',
-                        style: _textStyle(style.numbers)),
-                  ),
-                  Expanded(
-                    flex: 3,
-                    child: Align(
-                      alignment: _alignment(style.numbers),
-                      child: Text(line.unitPrice.formatPlain(),
-                          style: _numericStyle(style.numbers)),
+              _region(
+                ReceiptStyleSection.numbers,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: Text('Number',
+                              style: _textStyle(
+                                  style.numbers.copyWith(bold: true))),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text('Kiwango',
+                              textAlign: TextAlign.right,
+                              style: _textStyle(
+                                  style.numbers.copyWith(bold: true))),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text('Kiasi',
+                              textAlign: TextAlign.right,
+                              style: _textStyle(
+                                  style.numbers.copyWith(bold: true))),
+                        ),
+                      ],
                     ),
-                  ),
-                  Expanded(
-                    flex: 3,
-                    child: Align(
-                      alignment: _alignment(style.numbers),
-                      child: Text(line.lineTotal.formatPlain(),
-                          style: _numericStyle(style.numbers)),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: Text('${line.qty}',
+                              style: _textStyle(style.numbers)),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Align(
+                            alignment: _alignment(style.numbers),
+                            child: Text(line.unitPrice.formatPlain(),
+                                style: _numericStyle(style.numbers)),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Align(
+                            alignment: _alignment(style.numbers),
+                            child: Text(line.lineTotal.formatPlain(),
+                                style: _numericStyle(style.numbers)),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
             const Divider(color: Colors.black26),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('JUMLA:', style: _textStyle(style.total)),
-                Flexible(
-                  child: Text(
-                    style.amountInWords
-                        ? (style.wordsInBrackets
-                            ? '$totalText ($words)'
-                            : '$totalText $words')
-                        : totalText,
-                    textAlign: TextAlign.right,
-                    style: _numericStyle(style.total),
+            _region(
+              ReceiptStyleSection.total,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('JUMLA:', style: _textStyle(style.total)),
+                  Flexible(
+                    child: Text(
+                      style.amountInWords
+                          ? (style.wordsInBrackets
+                              ? '$totalText ($words)'
+                              : '$totalText $words')
+                          : totalText,
+                      textAlign: TextAlign.right,
+                      style: _numericStyle(style.total),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             const Divider(color: Colors.black26),
-            _halRow('Mpokea Fedha:', receipt.receivedBy ?? '',
-                _textStyle(style.parties), _textStyle(style.parties)),
-            _halRow('Mlipaji:', receipt.paidBy ?? '',
-                _textStyle(style.parties), _textStyle(style.parties)),
+            _region(
+              ReceiptStyleSection.parties,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _halRow('Mpokea Fedha:', receipt.receivedBy ?? '',
+                      _textStyle(style.parties), _textStyle(style.parties)),
+                  _halRow('Mlipaji:', receipt.paidBy ?? '',
+                      _textStyle(style.parties), _textStyle(style.parties)),
+                ],
+              ),
+            ),
             const SizedBox(height: 8),
-            Align(
-              alignment: _alignment(style.qr),
-              child: Opacity(
-                opacity: preview ? 0.25 : 1.0,
-                child: BarcodeWidget(
-                  barcode: Barcode.qrCode(),
-                  data: receipt.qrPayload,
-                  width: 144,
-                  height: 144,
-                  color: Colors.black,
-                  style: const TextStyle(
-                    fontSize: 12,
+            _region(
+              ReceiptStyleSection.qr,
+              Align(
+                alignment: _alignment(style.qr),
+                child: Opacity(
+                  opacity: preview ? 0.25 : 1.0,
+                  child: BarcodeWidget(
+                    barcode: Barcode.qrCode(),
+                    data: receipt.qrPayload,
+                    width: 144,
+                    height: 144,
                     color: Colors.black,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Colors.black,
+                    ),
                   ),
                 ),
               ),
             ),
-            Text(
-              '*** MWISHO WA STAKABADHI ***',
-              textAlign: _align(style.footer),
-              style: _textStyle(style.footer),
+            _region(
+              ReceiptStyleSection.footer,
+              Text(
+                '*** MWISHO WA STAKABADHI ***',
+                textAlign: _align(style.footer),
+                style: _textStyle(style.footer),
+              ),
             ),
           ],
         ),
