@@ -1085,9 +1085,6 @@ class AppLocalizationsSw extends AppLocalizations {
   String get fastPrinter => 'Kichapishi';
 
   @override
-  String get fastPreviewPlaceholder => 'HAKIKI';
-
-  @override
   String get onboardingNext => 'Endelea';
 
   @override

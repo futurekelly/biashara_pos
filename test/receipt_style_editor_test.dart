@@ -362,6 +362,46 @@ void main() {
     await closeTestDb(tester, db);
   });
 
+  testWidgets('per-sale editor preview loads the actual sale', (tester) async {
+    final db = await _business(await openTestDb());
+    final saleId = await _recordSale(db);
+    final sale = (await SaleRepository(db).getById(saleId))!;
+    await _openEditor(tester, db, saleId: saleId);
+    expect(tester.takeException(), isNull);
+
+    final preview = find.byType(HalmashauriReceiptCard);
+    // Real sale data, not the canned 'Mahindi' sample: the recorded sale is
+    // Sukari 1kg at 2,800 with its own Kumb. Na. and Na.
+    expect(find.descendant(of: preview, matching: find.text('Sukari 1kg')),
+        findsOneWidget);
+    expect(find.descendant(of: preview, matching: find.text('Mahindi')),
+        findsNothing);
+    expect(find.descendant(of: preview, matching: find.text(sale.naRef!)),
+        findsOneWidget);
+    expect(find.descendant(of: preview, matching: find.text(sale.kumbNo!)),
+        findsOneWidget);
+    expect(
+      find.descendant(
+        of: preview,
+        matching: find.text('72C87034-2F1F-40E5-A9B8-6E0FCF4816D3'),
+      ),
+      findsNothing,
+      reason: 'the sample Na. must not appear on a real sale preview',
+    );
+    expect(
+      find.descendant(of: preview, matching: find.textContaining('2,800')),
+      findsWidgets,
+    );
+
+    // The draft style still applies live on top of the real sale receipt.
+    await _bumpSeparator(tester);
+    expect(
+      find.descendant(of: preview, matching: find.text('*' * 39)),
+      findsOneWidget,
+    );
+    await closeTestDb(tester, db);
+  });
+
   testWidgets('editor sections follow the printed receipt order',
       (tester) async {
     final db = await _business(await openTestDb());

@@ -10,6 +10,7 @@ import '../../core/data/receipt_style.dart';
 import '../../core/data/repositories.dart' show PaymentPartyRole, SaleLineInput;
 import '../../core/providers/providers.dart';
 import '../../core/utils/money.dart';
+import '../../core/utils/receipt_format.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../l10n/app_localizations.dart';
 import '../receipts/receipt_detail_screen.dart' show HalmashauriReceiptCard;
@@ -51,10 +52,12 @@ class _FastLine {
 
 /// Halmashauri Fast Mode verify-and-print sheet (Phase 2.5).
 ///
-/// Live receipt preview (placeholders, greyed QR, never the next real
-/// Kumb. Na.), "Muonekano wa risiti" opening the 14-section style editor in
-/// draft mode, a printer row, and a sticky Chapisha button. The sale is
-/// saved FIRST, then printed; one [_busy] flag makes double-tap safe.
+/// Live receipt preview (the real next Kumb. Na. + receipt serial peeked
+/// read-only, the sale's own Na. generated at sheet open, greyed QR,
+/// "Preview — not a receipt" / "HAKIKI — si risiti" label), "Muonekano wa
+/// risiti" opening the 14-section style editor in draft mode, a printer
+/// row, and a sticky Chapisha button. The sale is saved FIRST, then
+/// printed; one [_busy] flag makes double-tap safe.
 class FastPrintScreen extends ConsumerStatefulWidget {
   final int productId;
 
@@ -71,6 +74,15 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
   Product? _product;
   final _lines = <_FastLine>[];
   ReceiptStyle _draftStyle = ReceiptStyle.halmashauriDefault();
+
+  /// The Na. reference for THIS sale, generated once when the sheet opens
+  /// and passed to recordSale so the previewed Na. equals the saved Na.
+  final String _naRef = generateNaRef();
+
+  /// Read-only peek values for the preview (never advance any counter and
+  /// never change numbering). Set in [_load].
+  String _previewKumbNo = '';
+  String _previewReceiptNo = '';
 
   final _receiverCtrl = TextEditingController();
   final _payerCtrl = TextEditingController();
@@ -98,8 +110,12 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
   Future<void> _load() async {
     final product =
         await ref.read(productRepositoryProvider).getById(widget.productId);
-    final lastReceiver =
-        await ref.read(saleRepositoryProvider).lastReceiver();
+    final saleRepo = ref.read(saleRepositoryProvider);
+    final lastReceiver = await saleRepo.lastReceiver();
+    // Read-only peeks: the real next Kumb. Na. and receipt serial, never
+    // consuming either counter.
+    final previewKumbNo = await saleRepo.peekNextKumbNo();
+    final previewReceiptNo = await saleRepo.nextReceiptNo();
     final recent = await ref
         .read(paymentPartyRepositoryProvider)
         .recent(role: PaymentPartyRole.payer);
@@ -108,6 +124,8 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
     setState(() {
       _product = product;
       _loading = false;
+      _previewKumbNo = previewKumbNo;
+      _previewReceiptNo = previewReceiptNo;
       _draftStyle = ReceiptStyle.decode(business?.receiptStyleJson);
       if (product != null) {
         _lines.add(_FastLine(
@@ -127,16 +145,18 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
 
   /// Builds the preview receipt from the current draft values and [style].
   ///
-  /// Kumb. Na. / Na. / receipt number are clearly marked placeholders and
-  /// the QR is greyed by [HalmashauriReceiptCard.preview]. This NEVER reads
-  /// or consumes the real counter — previewing cannot change numbering.
+  /// The preview shows the REAL identifiers the sale will carry: the next
+  /// Kumb. Na. and receipt serial peeked read-only (never incrementing a
+  /// counter) and [_naRef], the Na. generated when this sheet opened and
+  /// passed to recordSale on save — so previewed Na. == saved Na. The QR
+  /// is still greyed by [HalmashauriReceiptCard.preview] and the card is
+  /// still labelled "Preview — not a receipt" / "HAKIKI — si risiti".
   Receipt _previewReceipt(ReceiptStyle style, AppLocalizations l10n) {
     final business = ref.read(currentBusinessProvider);
     final total = Money(_subtotalMinor);
-    final placeholder = l10n.fastPreviewPlaceholder;
     return Receipt(
       saleId: 0,
-      receiptNo: placeholder,
+      receiptNo: _previewReceiptNo,
       status: 'paid',
       date: DateTime.now(),
       businessName: business?.name.isNotEmpty == true
@@ -167,8 +187,8 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
       tendered: total,
       changeDue: const Money(0),
       currency: business?.currency ?? 'TSH',
-      kumbNo: placeholder,
-      naRef: placeholder,
+      kumbNo: _previewKumbNo,
+      naRef: _naRef,
       receivedBy: _receiverCtrl.text.trim(),
       paidBy: _payerCtrl.text.trim(),
       template: ReceiptTemplate.halmashauri,
@@ -317,6 +337,8 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
             // the business default is unchanged unless the editor's
             // "this and future receipts" was chosen.
             styleOverride: _draftStyle.encode(),
+            // The Na. previewed in the sheet is the Na. saved here.
+            naRefOverride: _naRef,
           );
     } catch (_) {
       if (mounted) {
@@ -458,7 +480,7 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
               ),
             ),
           const SizedBox(height: 20),
-          // ---- Live preview (placeholder identifiers, greyed QR) ----
+          // ---- Live preview (real next identifiers, greyed QR, not a receipt) ----
           Row(
             children: [
               Expanded(

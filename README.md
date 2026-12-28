@@ -7,7 +7,7 @@ English + Kiswahili, TSh currency.
 The client's primary workflow is **Halmashauri payment receipts**
 (`STAKABADHI YA MALIPO`), with a regular retail sale flow available alongside it.
 
-**Status: v1.0.4** · `flutter analyze` 0 issues · Fast Mode + preview/draft editor · `flutter test` 237/237 passing
+**Status: v1.0.4** · `flutter analyze` 0 issues · Fast Mode + preview/draft editor · `flutter test` 240/240 passing
 
 ---
 
@@ -22,9 +22,10 @@ The client's primary workflow is **Halmashauri payment receipts**
 - **Receipt style editor** — per-section font, size, bold and alignment, plus
   separator character/count, a dotted/dashed/solid rule under Maelezo, slashed
   zero, amount in words (English or Kiswahili, brackets toggle, editable per
-  sale), and an editable title. Live preview; edit the business default from
-  Settings, or one sale from the receipt screen. Defaults reproduce the
-  original look exactly.
+  sale), and an editable title. Live preview (real next `Kumb. Na.` and
+  `Na.`, greyed QR) that jumps to the tapped section; edit the business
+  default from Settings, or one sale from the receipt screen. Defaults
+  reproduce the original look exactly.
 - **Thermal printing** — Bluetooth Classic (SPP) via `pos_universal_printer`,
   ESC/POS, 58 mm and 80 mm (80 mm default). Test print, reprint, honest
   connection errors. No fake success.
@@ -138,7 +139,7 @@ lib/
   l10n/          ARB sources + generated delegates
 packages/
   pos_universal_printer_android/   local Android printer plugin fork
-test/                             237 tests
+test/                             240 tests
 tool/generate_bpos_icons.ps1      launcher icon generator
 ```
 

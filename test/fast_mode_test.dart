@@ -8,6 +8,7 @@ import 'package:biashara_pos/core/data/repositories.dart';
 import 'package:biashara_pos/core/providers/providers.dart';
 import 'package:biashara_pos/core/services/printer_driver.dart';
 import 'package:biashara_pos/core/utils/money.dart';
+import 'package:biashara_pos/core/utils/receipt_format.dart';
 import 'package:biashara_pos/main.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,7 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'database_test.dart' show insertTestProduct, openTestDb;
+import 'database_test.dart' show insertTestProduct, openTestDb, todayPrefix;
 import 'printer_service_test.dart' show FakePosPrinterAdapter;
 import 'widget_test.dart' show closeTestDb, testAppDb;
 
@@ -583,7 +584,8 @@ void main() {
   });
 
   group('Phase 2.5 — preview + draft style editor', () {
-    testWidgets('preview shows placeholders and never consumes the counter',
+    testWidgets(
+        'preview shows the next real identifiers without consuming the counter',
         (tester) async {
       final db = await _halDb();
       final pid =
@@ -592,16 +594,52 @@ void main() {
       await _openFastPrint(tester, db, pid);
       expect(tester.takeException(), isNull);
 
+      // Fill the names while the fields are still mounted at the top of
+      // the list (the ListView unmounts them once we scroll to the preview).
+      await tester.enterText(find.byType(TextField).at(2), 'Juma Khamis');
+      await tester.enterText(find.byType(TextField).at(3), 'Amina Juma');
+      await tester.pumpAndSettle();
+
       // The preview card is present with the "not a receipt" label.
       await _scrollTo(tester, find.text('Preview — not a receipt'));
       expect(find.text('Preview — not a receipt'), findsOneWidget);
-      // PREVIEW is the placeholder for receipt no., Kumb. Na. and Na.
-      expect(find.text('PREVIEW'), findsWidgets);
-      // No real counter row was created by previewing.
+
+      // 28 Dec rule amendment: the preview shows the REAL next Kumb. Na.
+      // (suffix 0 on a fresh DB), a real UUID Na. and the next receipt
+      // serial — no PREVIEW/HAKIKI placeholder text any more.
+      final expectedKumb = formatKumbNo(0);
+      expect(find.text(expectedKumb), findsOneWidget);
+      expect(find.text('PREVIEW'), findsNothing);
+      expect(find.text('HAKIKI'), findsNothing);
+      final naPattern = RegExp(
+        r'^[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}$',
+      );
+      final naFinder = find.byWidgetPredicate(
+        (w) => w is Text && w.data != null && naPattern.hasMatch(w.data!),
+      );
+      expect(naFinder, findsOneWidget);
+      final previewNa = tester.widget<Text>(naFinder).data!;
+
+      // Peeking never creates or advances the Kumb. Na. counter.
       final counters = await db.select(db.counters).get();
       expect(counters, isEmpty,
           reason: 'preview must not touch the Kumb. Na. counter');
       expect(await SaleRepository(db).todaysSales(), isEmpty);
+      expect(await SaleRepository(db).peekNextKumbNo(), expectedKumb);
+
+      // Save (sticky Print button below the list): the sale carries the
+      // previewed Na., the peeked Kumb. Na. and the peeked receipt serial.
+      final expectedReceiptNo = await SaleRepository(db).nextReceiptNo();
+      await tester.tap(find.text('Print receipt'));
+      await tester.pumpAndSettle();
+
+      final sale = (await SaleRepository(db).todaysSales()).single;
+      expect(sale.naRef, previewNa, reason: 'previewed Na. == saved Na.');
+      expect(sale.kumbNo, expectedKumb);
+      expect(sale.receiptNo, expectedReceiptNo);
+      expect(sale.receiptNo, '${todayPrefix()}-0001');
+      // The saved sale advanced the counter exactly once.
+      expect(await SaleRepository(db).peekNextKumbNo(), formatKumbNo(1));
 
       await closeTestDb(tester, db);
     });

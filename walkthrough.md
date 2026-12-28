@@ -3,7 +3,7 @@
 **Date:** 4 December 2026
 **Build state:** v1 candidate · Android-first · offline-only (SQLite/Drift)
 **Primary client use:** Halmashauri-style payment receipts (STAKABADHI YA MALIPO)
-**Current verification:** `flutter analyze` 0 issues · `flutter test` 237/237 passing
+**Current verification:** `flutter analyze` 0 issues · `flutter test` 240/240 passing
 
 ---
 
@@ -372,6 +372,9 @@ draft (rate, qty, amount, receiver, payer) and a **Receipt appearance** entry
 - Preview uses **placeholders** for receipt number / Kumb. Na. / Na. and a
   **greyed QR**; it never reads the counter, so previewing cannot change
   numbering. Card labelled “Preview — not a receipt” / “HAKIKI — si risiti”.
+  *(28 Dec 2026: superseded — see §2.13; the preview now peeks the real
+  next Kumb. Na. / receipt serial read-only and shows the sale's own Na.
+  The greyed QR and the “HAKIKI — si risiti” label stay.)*
 - **Draft style editor**: edits a draft initialised from the business style;
   Save returns the style to the verify sheet; Cancel discards. Nothing
   persists except “this and future receipts”, which writes the business
@@ -418,8 +421,8 @@ user tap the receipt to jump straight to the section they want to change.
   business name, divider after the Maelezo header); groups are Header,
   Reference, Items, Totals, Footer.
 - **Semantics unchanged**: draft/freeze/use-as-default logic, Save/Cancel,
-  per-sale freezing and preview placeholders (PREVIEW / HAKIKI, greyed QR)
-  are untouched. No schema change.
+  per-sale freezing and the greyed QR were untouched here (the preview
+  placeholder identifiers were amended on 28 Dec — see §2.13). No schema change.
 - **l10n:** +3 keys EN/SW (`stylePreviewTapHint`, `stylePreviewHide`,
   `stylePreviewShow`); dead `styleGroupLayout` removed.
 - **Tests:** +6 -- 5 in `receipt_style_editor_test.dart` (sticky preview +
@@ -429,6 +432,47 @@ user tap the receipt to jump straight to the section they want to change.
   landed on that section). Existing editor/Fast Mode tests now target the
   editor scroll view by key (`style-editor-scroll`).
 - **Verification:** `flutter analyze` 0 issues, `flutter test` 237/237.
+
+---
+
+### 2.13 Preview identifiers: real peeked Kumb. Na., receipt serial and sale Na. — Kelvin's 28 Dec Commit A (28 December 2026)
+
+Kelvin's device smoke test of item 1 found Kumb. Na. and Na. showing the
+PREVIEW / HAKIKI placeholder in the verify-sheet and draft preview. The
+placeholder rule from §2.11 is **amended openly** here.
+
+- **Rule amendment:** the live preview now shows the REAL identifiers the
+  sale will carry instead of the word PREVIEW / HAKIKI:
+  - the **next Kumb. Na.**, peeked read-only from `counters` via
+    `SaleRepository.peekNextKumbNo()` — never creates or advances the
+    counter row (a fresh DB previews suffix 0);
+  - the **next receipt serial** (`YYYYMMDD-NNNN`), peeked read-only via the
+    existing `SaleRepository.nextReceiptNo()`;
+  - the sale's **Na. UUID**, generated once when the verify sheet opens
+    (`_naRef` in `fast_print_screen.dart`) and passed to `recordSale` as
+    `naRefOverride:` — so **previewed Na. == saved Na.**; omitted/blank
+    keeps the old generate-inside-the-transaction path for every other
+    caller.
+  - **Unchanged safety markers:** the QR stays greyed (`preview: true`) and
+    the card stays labelled “Preview — not a receipt” / “HAKIKI — si risiti”.
+    Previewing still never consumes the Kumb. Na. counter or receipt serial.
+- **Per-sale editor preview loads the actual sale:**
+  `ReceiptStyleScreen(saleId:)` now builds the real receipt
+  (`buildReceipt`, via `Receipt.copyWith(style:)`) and applies the draft
+  style on top, instead of the canned `Mahindi` sample. The Settings
+  default (`/settings/receipt-style`) keeps the sample.
+- **l10n:** dead `fastPreviewPlaceholder` key removed (EN + SW); the
+  HAKIKI label key stays.
+- **Tests:** +3 — `fast_mode_test.dart` placeholder test replaced with
+  “preview shows the next real identifiers without consuming the counter”
+  (real Kumb. Na. + UUID + receipt serial + saved Na. == previewed Na.);
+  `halmashauri_receipt_test.dart` +2 (`peekNextKumbNo` read-only predictor;
+  `recordSale(naRefOverride:)` verbatim/blank fallback);
+  `receipt_style_editor_test.dart` +1 (per-sale editor preview shows the
+  actual sale's data and still updates live). Suite: 240 tests.
+- **Not in this commit:** the thermal-look preview and the 80/58 mm preview
+  option (Kelvin's 28 Dec items 2 and 3) stay open for the next commits.
+- **Verification:** `flutter analyze` 0 issues, `flutter test` 240/240.
 
 ---
 
@@ -585,7 +629,7 @@ emulator install, clear the app data:
 - [x] Source backup created
 - [x] Baseline analyze/tests green
 - [x] Feature A — welcome guide, progress, Skip, EN/SW, PIN optional
-- [x] Automated tests green (237/237)
+- [x] Automated tests green (240/240)
 - [x] Emulator smoke check of the update
 - [ ] Full manual walkthrough of all five pages / dark mode / back behavior
 - [x] Feature C — celebration

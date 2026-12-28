@@ -341,6 +341,19 @@ class SaleRepository {
     return '${now.year}${two(now.month)}${two(now.day)}-$serial';
   }
 
+  /// Read-only peek at the Kumb. Na. the NEXT sale will receive.
+  ///
+  /// Never creates or advances the `counters` row ([_nextKumbNo] does
+  /// that inside [recordSale]'s transaction). Used by the Fast Mode verify
+  /// sheet preview so the cashier sees the real next reference; previewing
+  /// cannot change numbering. A fresh database (no row yet) previews
+  /// suffix 0 — the same value the first sale will get.
+  Future<String> peekNextKumbNo() async {
+    final rows = await db.select(db.counters).get();
+    if (rows.isEmpty) return formatKumbNo(0);
+    return formatKumbNo(rows.first.nextSuffix);
+  }
+
   /// Daily serial of a receipt number: the part after the dash for
   /// new-format numbers ("20261201-0005" -> 5), the whole number for
   /// old-format rows ("0005" -> 5). Anything unparseable counts as 0.
@@ -444,6 +457,13 @@ class SaleRepository {
   /// never rewrite this receipt. [receivedBy] / [paidBy] are the
   /// Halmashauri Mpokea Fedha / Mlipaji names; each is saved for future
   /// type-ahead suggestions (insert-or-ignore per role).
+  ///
+  /// [naRefOverride] (28 Dec, rule amended openly): the Fast Mode verify
+  /// sheet generates the Na. UUID when the sheet opens so the previewed
+  /// Na. is the saved Na. When supplied (non-blank) it is stored as-is;
+  /// null/blank keeps the old behaviour — [generateNaRef] inside this
+  /// transaction. The Na. is a random opaque reference, never a counter,
+  /// so previewing it never affects numbering.
   Future<Sale> recordSale({
     required int? customerId,
     required List<SaleLineInput> lines,
@@ -457,15 +477,21 @@ class SaleRepository {
     String? receivedBy,
     String? paidBy,
     String? styleOverride,
+    String? naRefOverride,
   }) async {
     final now = DateTime.now();
     return db.transaction(() async {
       final receiptNo = await _nextReceiptNoFor(now);
       final kumbNo = await _nextKumbNo();
-      // The Na. reference is generated here, inside the same
-      // transaction as the receipt number and Kumb. Na. — one unique
-      // opaque reference per sale, stored permanently.
-      final naRef = generateNaRef();
+      // The Na. reference: the caller's pre-generated value when supplied
+      // (Fast Mode verify sheet preview == saved Na.), otherwise generated
+      // here, inside the same transaction as the receipt number and
+      // Kumb. Na. — one unique opaque reference per sale, stored
+      // permanently.
+      final providedNa = naRefOverride?.trim();
+      final naRef = (providedNa == null || providedNa.isEmpty)
+          ? generateNaRef()
+          : providedNa;
       final business = await db.getBusiness();
       final template = effectiveBusinessTemplate(business);
       // v6: freeze the business's CURRENT style on every sale, regardless

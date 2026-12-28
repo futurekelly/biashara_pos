@@ -66,6 +66,11 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
   bool _saving = false;
   bool _previewExpanded = true;
 
+  /// Per-sale mode: the actual sale's receipt (real Kumb. Na., Na., items,
+  /// parties, date), loaded once so the preview shows the real receipt
+  /// with the draft style applied rather than a sample.
+  Receipt? _saleReceipt;
+
   // One anchor + ExpansionTile controller per section, so the preview can
   // expand, scroll to and highlight any section even while it is offscreen
   // (the list is a SingleChildScrollView, so every tile is always built).
@@ -142,11 +147,14 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     final sale =
         await ref.read(saleRepositoryProvider).getById(widget.saleId!);
     if (!mounted || sale == null) return;
+    final receipt = await buildReceipt(ref.read(databaseProvider), sale);
+    if (!mounted) return;
     setState(() {
       _original = ReceiptStyle.decode(sale.receiptStyleJson);
       _draft = _original;
       _titleCtrl.text = _draft.titleText ?? '';
       _wordsCtrl.text = _draft.wordsOverride ?? '';
+      _saleReceipt = receipt;
     });
   }
 
@@ -224,9 +232,16 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
   }
 
   Receipt _sample(AppLocalizations l10n) {
-    // Draft mode: preview the receipt being composed in the verify sheet.
+    // Draft mode: preview the receipt being composed in the verify sheet
+    // (real next Kumb. Na./receipt serial + the sale's Na., greyed QR).
     if (_isDraft && widget.previewBuilder != null) {
       return widget.previewBuilder!(_draft);
+    }
+    // Per-sale tune: the ACTUAL saved sale (its real Kumb. Na., Na.,
+    // items, parties and date) with the draft style applied on top.
+    final saleReceipt = _saleReceipt;
+    if (_isSale && saleReceipt != null) {
+      return saleReceipt.copyWith(style: _draft);
     }
     final business = ref.read(currentBusinessProvider);
     final name = business?.name.isNotEmpty == true

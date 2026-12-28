@@ -53,6 +53,7 @@ Future<(Sale, Receipt)> _recordHalmashauriSale(
   String paidBy = 'Amina Juma',
   int priceMinor = 5000000, // TSh 50,000 — the sample receipt's total.
   String productName = 'Entertainment (MAMBALI)',
+  String? naRefOverride,
 }) async {
   final productId = await insertTestProduct(
     db,
@@ -87,6 +88,7 @@ Future<(Sale, Receipt)> _recordHalmashauriSale(
     tendered: totals.total,
     receivedBy: receivedBy,
     paidBy: paidBy,
+    naRefOverride: naRefOverride,
   );
   return (sale, await buildReceipt(db, sale));
 }
@@ -365,6 +367,75 @@ void main() {
       ],
     );
     expect(await _counterValue(db), 5);
+  });
+
+  // --- Preview peeks + Na. override (28 Dec, rule amended openly) ---------
+
+  test('peekNextKumbNo is read-only and predicts the next sale exactly',
+      () async {
+    await _setHalmashauriBusiness(db);
+    final repo = SaleRepository(db);
+    // Fresh DB: no counter row yet; the peek previews suffix 0 WITHOUT
+    // creating the row, and repeating it changes nothing.
+    expect(await repo.peekNextKumbNo(), _kumbFirst);
+    expect(await db.select(db.counters).get(), isEmpty);
+    expect(await repo.peekNextKumbNo(), _kumbFirst);
+    expect(await db.select(db.counters).get(), isEmpty);
+
+    final (first, _) = await _recordHalmashauriSale(db);
+    expect(first.kumbNo, _kumbFirst);
+
+    // After one sale the peek advances, still without consuming anything.
+    expect(await repo.peekNextKumbNo(), _kumbSecond);
+    expect(await _counterValue(db), 1);
+    expect(await repo.peekNextKumbNo(), _kumbSecond);
+    expect(await _counterValue(db), 1);
+
+    // The next sale gets exactly the peeked value.
+    final (second, _) = await _recordHalmashauriSale(
+      db,
+      productName: 'Chai 500g',
+      priceMinor: 50000,
+    );
+    expect(second.kumbNo, _kumbSecond);
+  });
+
+  test('recordSale(naRefOverride:) stores the previewed Na. verbatim',
+      () async {
+    await _setHalmashauriBusiness(db);
+    const previewedNa = '3F2504E0-4F89-41D3-9A0C-0305E82C3301';
+    final (sale, receipt) =
+        await _recordHalmashauriSale(db, naRefOverride: previewedNa);
+    expect(sale.naRef, previewedNa, reason: 'previewed Na. == saved Na.');
+    expect(receipt.naRef, previewedNa);
+    expect(receipt.qrPayload, contains('|NA:$previewedNa|'));
+    // A reprint carries the identical Na.
+    final reprint = await buildReceipt(db, sale);
+    expect(reprint.naRef, previewedNa);
+
+    // Null/blank keeps the old behaviour: a fresh generated UUID v4.
+    final (generated, _) = await _recordHalmashauriSale(
+      db,
+      productName: 'Chai 500g',
+      priceMinor: 50000,
+    );
+    expect(generated.naRef, isNotNull);
+    expect(generated.naRef, isNot(previewedNa));
+    expect(
+      generated.naRef,
+      matches(RegExp(
+        r'^[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}$',
+      )),
+    );
+    final (blank, _) = await _recordHalmashauriSale(
+      db,
+      productName: 'Maji 1L',
+      priceMinor: 10000,
+      naRefOverride: '   ',
+    );
+    expect(blank.naRef, isNot(blank.kumbNo));
+    expect(blank.naRef, isNot(previewedNa));
+    expect(blank.naRef!.trim(), isNotEmpty);
   });
 
   test('deleting demo data never reuses a kumbNo', () async {

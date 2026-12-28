@@ -1083,9 +1083,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get fastPrinter => 'Printer';
 
   @override
-  String get fastPreviewPlaceholder => 'PREVIEW';
-
-  @override
   String get onboardingNext => 'Next';
 
   @override

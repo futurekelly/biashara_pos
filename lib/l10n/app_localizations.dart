@@ -2180,12 +2180,6 @@ abstract class AppLocalizations {
   /// **'Printer'**
   String get fastPrinter;
 
-  /// No description provided for @fastPreviewPlaceholder.
-  ///
-  /// In en, this message translates to:
-  /// **'PREVIEW'**
-  String get fastPreviewPlaceholder;
-
   /// No description provided for @onboardingNext.
   ///
   /// In en, this message translates to:

@@ -89,6 +89,43 @@ class Receipt {
     this.style = const ReceiptStyle(),
   });
 
+  /// A copy of this receipt with a different [style]. Used by the
+  /// per-sale style editor to preview the sale's REAL receipt with the
+  /// draft style applied — everything else (identifiers, items, parties,
+  /// date) stays exactly as saved.
+  Receipt copyWith({ReceiptStyle? style}) => Receipt(
+        saleId: saleId,
+        receiptNo: receiptNo,
+        status: status,
+        date: date,
+        businessName: businessName,
+        businessAddress: businessAddress,
+        businessPhone: businessPhone,
+        businessEmail: businessEmail,
+        tin: tin,
+        customerName: customerName,
+        lines: lines,
+        subtotal: subtotal,
+        discountAmount: discountAmount,
+        discountLabel: discountLabel,
+        taxRatePercent: taxRatePercent,
+        taxAmount: taxAmount,
+        total: total,
+        paymentMethod: paymentMethod,
+        paymentReference: paymentReference,
+        tendered: tendered,
+        changeDue: changeDue,
+        currency: currency,
+        sellerName: sellerName,
+        showSellerOnReceipt: showSellerOnReceipt,
+        kumbNo: kumbNo,
+        naRef: naRef,
+        receivedBy: receivedBy,
+        paidBy: paidBy,
+        template: template,
+        style: style ?? this.style,
+      );
+
   /// True when this receipt renders with the STAKABADHI YA MALIPO layout.
   bool get isHalmashauri => template == ReceiptTemplate.halmashauri;
 
