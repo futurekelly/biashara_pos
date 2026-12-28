@@ -4,8 +4,8 @@ import 'package:biashara_pos/core/data/app_database.dart';
 import 'package:biashara_pos/core/data/receipt_style.dart';
 import 'package:biashara_pos/core/data/repositories.dart';
 import 'package:biashara_pos/core/utils/money.dart';
-import 'package:biashara_pos/features/receipts/receipt_detail_screen.dart'
-    show HalmashauriReceiptCard;
+import 'package:biashara_pos/features/receipts/thermal_receipt_preview.dart'
+    show ThermalReceiptPreview;
 import 'package:biashara_pos/main.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
@@ -138,7 +138,7 @@ void main() {
     await _openEditor(tester, db);
     expect(tester.takeException(), isNull);
     // The live preview is at the top, before any scrolling disposes it.
-    expect(find.byType(HalmashauriReceiptCard), findsOneWidget);
+    expect(find.byType(ThermalReceiptPreview), findsOneWidget);
 
     await _bumpSeparator(tester);
     await _save(tester);
@@ -242,7 +242,7 @@ void main() {
     final db = await _business(await openTestDb());
     await _openEditor(tester, db);
     expect(tester.takeException(), isNull);
-    final preview = find.byType(HalmashauriReceiptCard);
+    final preview = find.byType(ThermalReceiptPreview);
     final panel = find.byKey(const ValueKey('style-preview-panel'));
     expect(preview, findsOneWidget);
     expect(panel, findsOneWidget);
@@ -280,9 +280,10 @@ void main() {
     await tester.tap(add);
     await tester.pumpAndSettle();
     expect(listOffset(), greaterThan(0));
+    // The thermal grid prints the separator rule at four places.
     expect(
       find.descendant(of: preview, matching: find.text('*' * 39)),
-      findsOneWidget,
+      findsNWidgets(4),
     );
     expect(tester.getRect(panel), pinnedPanel);
     expect(tester.getRect(preview).top, jumpedCardTop);
@@ -329,15 +330,15 @@ void main() {
       (tester) async {
     final db = await _business(await openTestDb());
     await _openEditor(tester, db);
-    expect(find.byType(HalmashauriReceiptCard), findsOneWidget);
+    expect(find.byType(ThermalReceiptPreview), findsOneWidget);
 
     await tester.tap(find.text('Hide preview'));
     await tester.pumpAndSettle();
-    expect(find.byType(HalmashauriReceiptCard), findsNothing);
+    expect(find.byType(ThermalReceiptPreview), findsNothing);
 
     await tester.tap(find.text('Show preview'));
     await tester.pumpAndSettle();
-    expect(find.byType(HalmashauriReceiptCard), findsOneWidget);
+    expect(find.byType(ThermalReceiptPreview), findsOneWidget);
     await closeTestDb(tester, db);
   });
 
@@ -369,21 +370,26 @@ void main() {
     await _openEditor(tester, db, saleId: saleId);
     expect(tester.takeException(), isNull);
 
-    final preview = find.byType(HalmashauriReceiptCard);
+    final preview = find.byType(ThermalReceiptPreview);
     // Real sale data, not the canned 'Mahindi' sample: the recorded sale is
     // Sukari 1kg at 2,800 with its own Kumb. Na. and Na.
     expect(find.descendant(of: preview, matching: find.text('Sukari 1kg')),
         findsOneWidget);
     expect(find.descendant(of: preview, matching: find.text('Mahindi')),
         findsNothing);
-    expect(find.descendant(of: preview, matching: find.text(sale.naRef!)),
-        findsOneWidget);
-    expect(find.descendant(of: preview, matching: find.text(sale.kumbNo!)),
-        findsOneWidget);
+    expect(
+      find.descendant(of: preview, matching: find.text('Na. ${sale.naRef!}')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+          of: preview, matching: find.text('Kumb. Na. ${sale.kumbNo!}')),
+      findsOneWidget,
+    );
     expect(
       find.descendant(
         of: preview,
-        matching: find.text('72C87034-2F1F-40E5-A9B8-6E0FCF4816D3'),
+        matching: find.textContaining('72C87034-2F1F-40E5-A9B8-6E0FCF4816D3'),
       ),
       findsNothing,
       reason: 'the sample Na. must not appear on a real sale preview',
@@ -397,7 +403,7 @@ void main() {
     await _bumpSeparator(tester);
     expect(
       find.descendant(of: preview, matching: find.text('*' * 39)),
-      findsOneWidget,
+      findsNWidgets(4),
     );
     await closeTestDb(tester, db);
   });

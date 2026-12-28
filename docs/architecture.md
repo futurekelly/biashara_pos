@@ -1,6 +1,6 @@
 # Biashara POS — Architecture Map
 
-**Status:** v1.0.4 · schema v8 · Fast Mode + preview/draft editor (tap-to-edit preview; real preview identifiers) · Flutter 3.50.1 / Dart 3.14
+**Status:** v1.0.4 · schema v8 · Fast Mode + preview/draft editor (tap-to-edit preview; real preview identifiers; thermal-grid preview) · Flutter 3.50.1 / Dart 3.14
 **Purpose:** the map every session reads first. Paths are relative to the repo root.
 Update this file when a structural fact changes (new table, new renderer, new gate).
 
@@ -75,10 +75,11 @@ There is a **central gate** now: `halmashauriModeProvider`
   bidhaa, most-used first from non-voided sales).
 - `features/halmashauri/fast_print_screen.dart` — verify sheet: kiwango,
   idadi, kiasi (+ override), Mpokea prefilled last-used, Mlipaji recent chips
-  + search, optional “+ bidhaa”, **live preview card (real next Kumb. Na. +
-  receipt serial peeked read-only via `peekNextKumbNo()` / `nextReceiptNo()`,
-  the sale's Na. generated at sheet open, greyed QR, “HAKIKI — si risiti”
-  label)**, “Receipt appearance” → editor in draft mode, **printer row**, sticky
+  + search, optional “+ bidhaa”, **thermal-grid live preview** (the ESC/POS
+  line list: real next Kumb. Na. + receipt serial peeked read-only via
+  `peekNextKumbNo()` / `nextReceiptNo()`, the sale's Na. generated at sheet
+  open, greyed QR, “HAKIKI — si risiti” label, preview-only 80/58 mm toggle),
+  “Receipt appearance” → editor in draft mode, **printer row**, sticky
   Chapisha button. Saves first (with the draft style as `styleOverride` and
   the previewed Na. as `naRefOverride`), then prints.
   - `recordSale(styleOverride:)` freezes the provided style on that sale;
@@ -91,16 +92,21 @@ There is a **central gate** now: `halmashauriModeProvider`
     and future receipts”.
 - `features/settings/receipt_style_screen.dart` — live preview pinned at
   the top in all three modes (draft, Settings default, per-sale), height-
-  capped on small screens and collapsible. Tapping a preview region
-  expands, scrolls to and briefly highlights its section. Sections are
-  listed in printed top-to-bottom order (`ReceiptStyleSection` in
-  `receipt_style.dart`). `initialSection:` lets the verify sheet open the
-  draft editor landed on the tapped region (its preview passes
-  `HalmashauriReceiptCard.onSectionTap`); `HalmashauriReceiptCard` wraps
-  each region as `style-preview-region-<name>` only when that callback is
-  set, so read-only cards are unchanged. Per-sale mode loads the ACTUAL
-  sale (`buildReceipt` + `Receipt.copyWith(style:)`); draft mode uses
-  `previewBuilder`; Settings default keeps the canned sample.
+  capped on small screens and collapsible. It renders the thermal-grid
+  `ThermalReceiptPreview` with a preview-only 80/58 mm
+  `PreviewPaperWidthToggle` (defaults to business paper width; never writes
+  `paperWidth` or the style). Tapping a printed line expands, scrolls to and
+  briefly highlights its section. Sections are listed in printed top-to-bottom
+  order (`ReceiptStyleSection` in `receipt_style.dart`). `initialSection:`
+  lets the verify sheet open the draft editor landed on the tapped region;
+  each preview line is a tap target keyed `style-preview-region-<section>`
+  (repeated sections: first occurrence canonical, then `-<n>`). Per-sale mode
+  loads the ACTUAL sale (`buildReceipt` + `Receipt.copyWith(style:)`); draft
+  mode uses `previewBuilder`; Settings default keeps the canned sample.
+- `features/receipts/thermal_receipt_preview.dart` — `ThermalReceiptPreview`
+  renders `buildHalmashauriThermalLines` as monospace lines at the exact
+  chars-per-line of the paper (48 @ 80 mm, 32 @ 58 mm), greyed QR
+  placeholder in preview mode, greyed/real QR otherwise.
 - `app_shell.dart` — 3 tabs for Halmashauri (`/home`, `/receipts`,
   `/settings`); `app_router.dart` redirects `/sale` and `/receipt-success`
   to `/home` **after** the PIN gate.
@@ -162,9 +168,16 @@ Three renderers, same `Receipt` DTO (`lib/core/data/receipt.dart`):
 
 | Surface | File |
 |---|---|
-| Thermal ESC/POS | `lib/core/services/escpos_receipt.dart` — `buildEscPosReceipt` (`:42`), Halmashauri builder (`:136`) |
+| Thermal ESC/POS | `lib/core/services/escpos_receipt.dart` — `buildEscPosReceipt` (`:42`), Halmashauri line builder `buildHalmashauriThermalLines` + writer; `ThermalReceiptPreview` consumes the same lines |
 | PDF (A4 / 58 / 80) | `lib/core/services/pdf_service.dart` — `_halmashauriContent` (`:246`) |
 | On-screen card | `lib/features/receipts/receipt_detail_screen.dart` — `HalmashauriReceiptCard` (`:472`) |
+| Thermal-grid preview | `lib/features/receipts/thermal_receipt_preview.dart` — `ThermalReceiptPreview`, `PreviewPaperWidthToggle` |
+
+**Thermal layout single source:** `escpos_receipt.dart`
+`buildHalmashauriThermalLines(receipt, paperWidthMm:)` returns
+`ThermalLine`s (text, `ReceiptStyleSection`, align, bold, size, isQr);
+`buildEscPosReceipt` writes them as ESC/POS and the preview renders the same
+list — never duplicate the thermal layout in the preview.
 
 **Style resolution is frozen-sale-only:** `receipt.dart:182`
 `ReceiptStyle.decode(sale.receiptStyleJson)`. There is deliberately no
@@ -216,7 +229,7 @@ One file. Infrastructure providers (`databaseProvider`, repositories,
 
 ---
 
-## 9. Test map (240 tests)
+## 9. Test map (250 tests)
 
 | Area | File(s) |
 |---|---|
@@ -227,12 +240,13 @@ One file. Infrastructure providers (`databaseProvider`, repositories,
 | Fast Mode: shell gating, verify sheet, preview, draft editor, region tap | `test/fast_mode_test.dart` |
 | Migrations v1→v8 | `test/migration_test.dart` |
 | Thermal receipt text / QR / barcode, Kumb. Na. peek + Na. override | `test/escpos_receipt_test.dart`, `test/halmashauri_receipt_test.dart` |
+| Thermal-grid preview: golden lines vs ESC/POS, 80/58 widths, tags, toggle | `test/thermal_preview_test.dart` |
 | PDF / fonts | `test/pdf_receipt_test.dart`, `test/pdf_fonts_test.dart` |
 | Printer service/state | `test/printer_service_test.dart` |
 | Sale flow + nav + non-regression | `test/widget_test.dart`, `test/sell_overflow_test.dart`, `test/remove_demo_data_test.dart`, `test/settings_discount_test.dart`, `test/dashboard_currency_test.dart` |
 | Overflows | `test/onboarding_overflow_test.dart`, `test/printer_settings_overflow_test.dart` |
 
-Run: `flutter analyze` (0 issues) · `flutter test` (240).
+Run: `flutter analyze` (0 issues) · `flutter test` (250).
 
 ---
 
@@ -247,6 +261,10 @@ Run: `flutter analyze` (0 issues) · `flutter test` (240).
   (`recordSale(naRefOverride:)` stores it verbatim). A preview must NEVER
   advance or insert a counter row. The greyed QR and the “HAKIKI — si
   risiti” / “Preview — not a receipt” label stay.
+- Thermal layout has ONE source: `buildHalmashauriThermalLines`. The ESC/POS
+  writer and `ThermalReceiptPreview` both consume it; never re-implement the
+  layout in the preview. The preview-only 80/58 toggle must never write
+  `businesses.paperWidth` or the saved style.
 - `paymentMethod` / `amountTenderedMinor` are NOT NULL.
 - Do not change AGP 9.3.1 / Kotlin 2.4.20 / Gradle 9.5.0 / Java 21 or the local
   printer plugin build.

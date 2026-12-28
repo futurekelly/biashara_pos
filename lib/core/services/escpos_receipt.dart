@@ -128,65 +128,91 @@ EscPosBuilder buildEscPosReceipt(
   return b;
 }
 
-/// Halmashauri thermal layout — follows the client's sample receipt
-/// (STAKABADHI YA MALIPO) line for line. Long values (the 33-char
-/// Kumb. Na., long payer/receiver/business names) WRAP with [_wrap] —
-/// never truncate, and never rely on [pair] which returns untruncated
-/// when it overflows.
-EscPosBuilder _buildHalmashauriEscPosReceipt(
+/// One printed line of the Halmashauri thermal layout, tagged with the
+/// editor section it belongs to.
+///
+/// [buildHalmashauriThermalLines] is the single source of truth for the
+/// thermal text layout: the ESC/POS bytes ([buildEscPosReceipt]) and the
+/// on-screen thermal-grid preview both consume this list, so the preview
+/// shows exactly the lines the printer receives.
+class ThermalLine {
+  /// Printable ASCII text of one printed line. Empty when [isQr].
+  final String text;
+
+  /// The style section this line belongs to (tap-to-edit tag).
+  final ReceiptStyleSection section;
+
+  /// Printer alignment for this line.
+  final ReceiptAlign align;
+
+  /// Bold text command (ESC E) for this line.
+  final bool bold;
+
+  /// Requested character size. `normal` emits no `GS !` bytes; 58 mm
+  /// degrades double-width to double-height in the writer.
+  final ReceiptSize size;
+
+  /// True for the QR code pseudo-line (the writer emits the QR command;
+  /// the preview draws a greyed QR placeholder).
+  final bool isQr;
+
+  const ThermalLine({
+    required this.text,
+    required this.section,
+    required this.align,
+    required this.bold,
+    required this.size,
+    this.isQr = false,
+  });
+}
+
+/// Double-width halves the printable columns, so it is only allowed at
+/// 80 mm; on 58 mm it is degraded to double-height instead of wrapping a
+/// 33-character Kumb. Na. over four lines.
+ReceiptSize _effectiveThermalSize(ReceiptSize s, int paperWidthMm) {
+  if (paperWidthMm <= 58 &&
+      (s == ReceiptSize.doubleWidth || s == ReceiptSize.doubleBoth)) {
+    return ReceiptSize.doubleHeight;
+  }
+  return s;
+}
+
+/// Builds the Halmashauri thermal layout as printable ASCII lines tagged
+/// with their [ReceiptStyleSection], at the paper's character width
+/// (48 columns on 80 mm, 32 on 58 mm).
+///
+/// Follows the client's sample receipt (STAKABADHI YA MALIPO) line for
+/// line. Long values (the 33-char Kumb. Na., long payer/receiver/business
+/// names) WRAP with [_wrap] — never truncate, and never rely on `pair`
+/// which returns untruncated when it overflows. This is a PURE function:
+/// no I/O, no printer state. `buildEscPosReceipt` writes these lines as
+/// ESC/POS commands and `ThermalReceiptPreview` renders the same list.
+List<ThermalLine> buildHalmashauriThermalLines(
   Receipt receipt, {
   int paperWidthMm = 80,
 }) {
   final style = receipt.style;
   final width = thermalLineWidth(paperWidthMm);
-  final b = EscPosBuilder()..init();
-
-  PosAlign alignOf(ReceiptAlign a) => switch (a) {
-        ReceiptAlign.left => PosAlign.left,
-        ReceiptAlign.center => PosAlign.center,
-        ReceiptAlign.right => PosAlign.right,
-      };
-
-  // Double-width halves the printable columns, so it is only allowed at
-  // 80 mm; on 58 mm it is degraded to double-height instead of wrapping a
-  // 33-character Kumb. Na. over four lines.
-  ReceiptSize effectiveSize(ReceiptSize s) {
-    if (paperWidthMm <= 58 &&
-        (s == ReceiptSize.doubleWidth || s == ReceiptSize.doubleBoth)) {
-      return ReceiptSize.doubleHeight;
-    }
-    return s;
-  }
-
-  int gsCode(ReceiptSize s) => switch (effectiveSize(s)) {
-        ReceiptSize.normal => 0x00,
-        ReceiptSize.doubleHeight => 0x01,
-        ReceiptSize.doubleWidth => 0x10,
-        ReceiptSize.doubleBoth => 0x11,
-      };
-
-  // The hosted builder models no character size. `raster()` appends raw
-  // bytes verbatim (it does NOT wrap them in a GS v 0 raster header), so it
-  // is the seam for GS ! 1D 21 nn here. Emitted ONLY for a non-normal
-  // section, and always reset afterwards so a size can never leak into the
-  // next section, the QR, the footer or the next receipt.
-  void emit(String text, SectionStyle s, {int? atWidth}) {
-    final size = effectiveSize(s.size);
-    if (size != ReceiptSize.normal) {
-      b.raster([0x1D, 0x21, gsCode(size)]);
-    }
-    b.text(_ascii(text), align: alignOf(s.align), bold: s.bold);
-    if (size != ReceiptSize.normal) {
-      b.raster([0x1D, 0x21, 0x00]);
-    }
-  }
+  final lines = <ThermalLine>[];
 
   /// Characters that fit one line for a section (double-width halves it).
   int lineWidthFor(ReceiptSize s) {
-    final size = effectiveSize(s);
+    final size = _effectiveThermalSize(s, paperWidthMm);
     return (size == ReceiptSize.doubleWidth || size == ReceiptSize.doubleBoth)
         ? (width ~/ 2)
         : width;
+  }
+
+  // Adds one styled text line. `_ascii` is applied here so the line list
+  // is exactly what reaches the printer (and what the preview shows).
+  void add(String text, ReceiptStyleSection section, SectionStyle s) {
+    lines.add(ThermalLine(
+      text: _ascii(text),
+      section: section,
+      align: s.align,
+      bold: s.bold,
+      size: _effectiveThermalSize(s.size, paperWidthMm),
+    ));
   }
 
   /// A label + value pair: one line when it fits, otherwise the label on
@@ -196,12 +222,12 @@ EscPosBuilder _buildHalmashauriEscPosReceipt(
     final l = _ascii(label);
     final r = _ascii(value);
     if (l.length + 1 + r.length <= w) return ['$l $r'];
-    final lines = <String>[l];
+    final out = <String>[l];
     for (final chunk in _wrap(r, w)) {
-      lines.add(chunk);
+      out.add(chunk);
     }
-    if (lines.isEmpty) lines.add(l);
-    return lines;
+    if (out.isEmpty) out.add(l);
+    return out;
   }
 
   /// Three columns. The style's bold flag is applied when printing.
@@ -226,11 +252,14 @@ EscPosBuilder _buildHalmashauriEscPosReceipt(
     return style.separator.char.char * count;
   }
 
-  void printSeparator() {
-    b.text(
+  void addSeparator() {
+    add(
       separatorText(),
-      align: alignOf(style.separator.align),
-      bold: style.separator.bold,
+      ReceiptStyleSection.separator,
+      SectionStyle(
+        align: style.separator.align,
+        bold: style.separator.bold,
+      ),
     );
   }
 
@@ -254,13 +283,16 @@ EscPosBuilder _buildHalmashauriEscPosReceipt(
   // exist are printed — never a fabricated address or TIN.
   if (style.headerEnabled) {
     if ((receipt.businessAddress ?? '').trim().isNotEmpty) {
-      emit(receipt.businessAddress!.trim(), style.header);
+      add(receipt.businessAddress!.trim(), ReceiptStyleSection.header,
+          style.header);
     }
     if ((receipt.businessPhone ?? '').trim().isNotEmpty) {
-      emit(receipt.businessPhone!.trim(), style.header);
+      add(receipt.businessPhone!.trim(), ReceiptStyleSection.header,
+          style.header);
     }
     if ((receipt.tin ?? '').trim().isNotEmpty) {
-      emit('TIN: ${receipt.tin!.trim()}', style.header);
+      add('TIN: ${receipt.tin!.trim()}', ReceiptStyleSection.header,
+          style.header);
     }
   }
 
@@ -272,65 +304,78 @@ EscPosBuilder _buildHalmashauriEscPosReceipt(
     _ascii(receipt.businessName.toUpperCase()),
     lineWidthFor(style.businessName.size),
   )) {
-    emit(chunk, style.businessName);
+    add(chunk, ReceiptStyleSection.businessName, style.businessName);
   }
-  printSeparator();
-  emit(style.resolvedTitle, style.title);
+  addSeparator();
+  add(style.resolvedTitle, ReceiptStyleSection.title, style.title);
 
   // Reference block. Centred (tra2 style) puts the label on its own line
   // and centres the wrapped value beneath it; left keeps the shipped
   // label+value pairing.
-  void printReference(String label, String value) {
+  void addReference(String label, String value) {
     final s = style.reference;
     if (s.align == ReceiptAlign.center) {
-      emit(label, s);
+      add(label, ReceiptStyleSection.reference, s);
       for (final chunk in _wrap(_ascii(value), lineWidthFor(s.size))) {
-        emit(chunk, s);
+        add(chunk, ReceiptStyleSection.reference, s);
       }
     } else {
       for (final line in pairWrapped(label, value, s)) {
-        emit(line, s);
+        add(line, ReceiptStyleSection.reference, s);
       }
     }
   }
 
-  printReference('Na.', receipt.naRef ?? '');
-  printReference('Kumb. Na.', receipt.kumbNo ?? '');
-  emit('Tarehe: ${formatReceiptDateTime(receipt.date)}', style.date);
+  addReference('Na.', receipt.naRef ?? '');
+  addReference('Kumb. Na.', receipt.kumbNo ?? '');
+  add('Tarehe: ${formatReceiptDateTime(receipt.date)}',
+      ReceiptStyleSection.date, style.date);
   if (receipt.status == 'voided') {
-    emit('VOIDED', style.voided);
+    add('VOIDED', ReceiptStyleSection.voided, style.voided);
   }
-  printSeparator();
+  addSeparator();
 
   // Items: header, optional divider, then name + the three-column rows.
   for (final line in pairWrapped('Maelezo', 'Kiasi (TZS)', style.itemsHeader)) {
-    emit(line, style.itemsHeader);
+    add(line, ReceiptStyleSection.itemsHeader, style.itemsHeader);
   }
   if (style.maelezoDivider.style != DividerStyle.none) {
-    b.text(
-      dividerText(style.maelezoDivider),
-      align: PosAlign.left,
+    lines.add(ThermalLine(
+      text: _ascii(dividerText(style.maelezoDivider)),
+      section: ReceiptStyleSection.divider,
+      align: ReceiptAlign.left,
       bold: style.maelezoDivider.bold,
-    );
+      size: ReceiptSize.normal,
+    ));
   }
   for (final line in receipt.lines) {
     final w = lineWidthFor(style.itemRows.size);
     for (final chunk in _wrap(line.name, w)) {
-      emit(chunk, style.itemRows);
+      add(chunk, ReceiptStyleSection.itemRows, style.itemRows);
     }
+    // Table rows ignore the section's size (existing ESC/POS behaviour);
+    // only the bold flag applies.
     final boldNumbers = style.numbers.bold;
-    b.text(_ascii(triple('Number', 'Kiwango', 'Kiasi')),
-        bold: boldNumbers);
-    b.text(
-      _ascii(triple(
+    lines.add(ThermalLine(
+      text: _ascii(triple('Number', 'Kiwango', 'Kiasi')),
+      section: ReceiptStyleSection.numbers,
+      align: ReceiptAlign.left,
+      bold: boldNumbers,
+      size: ReceiptSize.normal,
+    ));
+    lines.add(ThermalLine(
+      text: _ascii(triple(
         '${line.qty}',
         line.unitPrice.formatPlain(),
         line.lineTotal.formatPlain(),
       )),
+      section: ReceiptStyleSection.numbers,
+      align: ReceiptAlign.left,
       bold: boldNumbers,
-    );
+      size: ReceiptSize.normal,
+    ));
   }
-  printSeparator();
+  addSeparator();
 
   // JUMLA — optionally with the amount in words, as on the sample.
   final totalText = receipt.total.formatPlain();
@@ -348,35 +393,93 @@ EscPosBuilder _buildHalmashauriEscPosReceipt(
         ? 'JUMLA:$totalText ($words)'
         : 'JUMLA:$totalText $words';
     for (final chunk in _wrap(body, w)) {
-      emit(chunk, s);
+      add(chunk, ReceiptStyleSection.total, s);
     }
   } else {
     for (final line in pairWrapped('JUMLA:', totalText, style.total)) {
-      emit(line, style.total);
+      add(line, ReceiptStyleSection.total, style.total);
     }
   }
-  printSeparator();
+  addSeparator();
 
   // Payer / receiver — wrapped, never truncated.
   for (final line in pairWrapped('Mpokea Fedha:', receipt.receivedBy ?? '',
       style.parties)) {
-    emit(line, style.parties);
+    add(line, ReceiptStyleSection.parties, style.parties);
   }
   for (final line in pairWrapped('Mlipaji:', receipt.paidBy ?? '', style.parties)) {
-    emit(line, style.parties);
+    add(line, ReceiptStyleSection.parties, style.parties);
   }
 
   // Genuine QR code of the receipt reference payload (model 2, ECC M,
   // module 4 dots — fixed by the builder). No verification claim is
-  // printed near it: it is a local receipt reference.
-  // QR is never scaled: GS ! persists until reset, so force normal first.
-  // This is belt-and-braces (every sized section already resets), and it
-  // guarantees a previous receipt's size can never leak into this one.
-  b.raster([0x1D, 0x21, 0x00]);
-  b.setAlign(alignOf(style.qr.align));
-  b.qrCode(receipt.qrPayload);
+  // printed near it: it is a local receipt reference. QR is never scaled:
+  // GS ! persists until reset, so the writer forces normal first (every
+  // sized section already resets — belt-and-braces).
+  lines.add(ThermalLine(
+    text: '',
+    section: ReceiptStyleSection.qr,
+    align: style.qr.align,
+    bold: false,
+    size: ReceiptSize.normal,
+    isQr: true,
+  ));
 
-  emit('*** MWISHO WA STAKABADHI ***', style.footer);
+  add('*** MWISHO WA STAKABADHI ***', ReceiptStyleSection.footer,
+      style.footer);
+  return lines;
+}
+
+/// Halmashauri thermal layout — follows the client's sample receipt
+/// (STAKABADHI YA MALIPO) line for line. Writes exactly the lines from
+/// [buildHalmashauriThermalLines] as ESC/POS commands; the thermal-grid
+/// preview renders that same list.
+EscPosBuilder _buildHalmashauriEscPosReceipt(
+  Receipt receipt, {
+  int paperWidthMm = 80,
+}) {
+  final b = EscPosBuilder()..init();
+
+  PosAlign posAlign(ReceiptAlign a) => switch (a) {
+        ReceiptAlign.left => PosAlign.left,
+        ReceiptAlign.center => PosAlign.center,
+        ReceiptAlign.right => PosAlign.right,
+      };
+
+  int gsCode(ReceiptSize s) => switch (s) {
+        ReceiptSize.normal => 0x00,
+        ReceiptSize.doubleHeight => 0x01,
+        ReceiptSize.doubleWidth => 0x10,
+        ReceiptSize.doubleBoth => 0x11,
+      };
+
+  // The hosted builder models no character size. `raster()` appends raw
+  // bytes verbatim (it does NOT wrap them in a GS v 0 raster header), so
+  // it is the seam for GS ! 1D 21 nn here. Emitted ONLY for a non-normal
+  // line, and always reset afterwards so a size can never leak into the
+  // next section, the QR, the footer or the next receipt.
+  for (final line in buildHalmashauriThermalLines(
+    receipt,
+    paperWidthMm: paperWidthMm,
+  )) {
+    if (line.isQr) {
+      // QR is never scaled: GS ! persists until reset, so force normal
+      // first. This guarantees a previous receipt's size can never leak
+      // into this one.
+      b.raster([0x1D, 0x21, 0x00]);
+      b.setAlign(posAlign(line.align));
+      b.qrCode(receipt.qrPayload);
+      continue;
+    }
+    final size = line.size;
+    if (size != ReceiptSize.normal) {
+      b.raster([0x1D, 0x21, gsCode(size)]);
+    }
+    b.text(line.text, align: posAlign(line.align), bold: line.bold);
+    if (size != ReceiptSize.normal) {
+      b.raster([0x1D, 0x21, 0x00]);
+    }
+  }
   b.feed(2);
   b.cut();
   return b;

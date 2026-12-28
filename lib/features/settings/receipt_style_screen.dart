@@ -9,7 +9,8 @@ import '../../core/data/receipt_style.dart';
 import '../../core/providers/providers.dart';
 import '../../core/utils/money.dart';
 import '../../l10n/app_localizations.dart';
-import '../receipts/receipt_detail_screen.dart' show HalmashauriReceiptCard;
+import '../receipts/thermal_receipt_preview.dart'
+    show PreviewPaperWidthToggle, ThermalReceiptPreview;
 
 /// Returned by the editor so the caller can offer Undo and, in draft mode,
 /// receive the edited style.
@@ -66,6 +67,11 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
   bool _saving = false;
   bool _previewExpanded = true;
 
+  /// Preview-only paper width (58 | 80), defaulting to the business paper
+  /// width. Toggling it changes ONLY the on-screen thermal-grid preview —
+  /// it never writes businesses.paperWidth or the saved style.
+  late int _previewWidth;
+
   /// Per-sale mode: the actual sale's receipt (real Kumb. Na., Na., items,
   /// parties, date), loaded once so the preview shows the real receipt
   /// with the draft style applied rather than a sample.
@@ -94,6 +100,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     final business = ref.read(currentBusinessProvider);
     _original = ReceiptStyle.decode(business?.receiptStyleJson);
     _draft = _original;
+    _previewWidth = (business?.paperWidth ?? 80) <= 58 ? 58 : 80;
     _titleCtrl.text = _draft.titleText ?? '';
     _wordsCtrl.text = _draft.wordsOverride ?? '';
     if (_isSale) _loadSaleStyle();
@@ -304,7 +311,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
       ),
       body: Column(
         children: [
-          _previewPanel(l10n, paperWidth),
+          _previewPanel(l10n),
           Expanded(
             child: SingleChildScrollView(
               key: _editorScrollKey,
@@ -479,9 +486,11 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
 
   /// Sticky live preview pinned above the scrolling section list. It stays
   /// mounted and updates on every draft change, and can be collapsed
-  /// because it can eat a phone screen when expanded. Its regions are
-  /// tappable via [HalmashauriReceiptCard.onSectionTap].
-  Widget _previewPanel(AppLocalizations l10n, int paperWidth) {
+  /// because it can eat a phone screen when expanded. It renders the
+  /// thermal-grid [ThermalReceiptPreview] — the exact lines the ESC/POS
+  /// printer emits — at the preview-only width (80/58 mm), and its lines
+  /// are tappable via [ThermalReceiptPreview.onSectionTap].
+  Widget _previewPanel(AppLocalizations l10n) {
     final theme = Theme.of(context);
     final maxPreviewHeight =
         (MediaQuery.sizeOf(context).height * 0.28).clamp(150.0, 260.0);
@@ -528,10 +537,11 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
                 child: Center(
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxWidth: paperWidth <= 58 ? 240 : 300,
+                      maxWidth: _previewWidth <= 58 ? 240 : 300,
                     ),
-                    child: HalmashauriReceiptCard(
+                    child: ThermalReceiptPreview(
                       receipt: _sample(l10n),
+                      paperWidthMm: _previewWidth,
                       // In draft mode the preview is pre-sale: grey the QR.
                       preview: _isDraft,
                       onSectionTap: _jumpToSection,
@@ -549,7 +559,10 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
                         style: theme.textTheme.bodySmall),
                   ),
                   const SizedBox(width: 8),
-                  Text('$paperWidth mm', style: theme.textTheme.bodySmall),
+                  PreviewPaperWidthToggle(
+                    paperWidthMm: _previewWidth,
+                    onChanged: (v) => setState(() => _previewWidth = v),
+                  ),
                 ],
               ),
             ),

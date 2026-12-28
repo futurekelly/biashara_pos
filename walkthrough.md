@@ -3,7 +3,7 @@
 **Date:** 4 December 2026
 **Build state:** v1 candidate · Android-first · offline-only (SQLite/Drift)
 **Primary client use:** Halmashauri-style payment receipts (STAKABADHI YA MALIPO)
-**Current verification:** `flutter analyze` 0 issues · `flutter test` 240/240 passing
+**Current verification:** `flutter analyze` 0 issues · `flutter test` 250/250 passing
 
 ---
 
@@ -476,6 +476,51 @@ placeholder rule from §2.11 is **amended openly** here.
 
 ---
 
+### 2.14 Thermal-grid live preview + preview-only 80/58 toggle — 28 Dec Commit B (29 December 2026)
+
+The style editor's live preview (Settings default, per-sale tune, draft from
+the verify sheet) and the verify-sheet preview now render the **thermal
+grid** — the exact character lines the ESC/POS printer receives — instead of
+the document-style card.
+
+- **Single source of truth:** `escpos_receipt.dart` now exposes a pure
+  `buildHalmashauriThermalLines(receipt, paperWidthMm:)` returning
+  `ThermalLine`s tagged with `ReceiptStyleSection` (text, section, align,
+  bold, size, isQr). `buildEscPosReceipt` writes those lines as ESC/POS
+  commands and `ThermalReceiptPreview` renders the same list, so preview and
+  paper cannot diverge. Default-style ESC/POS output stays byte-identical
+  (golden line-list test).
+- **Thermal grid preview** (`lib/features/receipts/thermal_receipt_preview.dart`):
+  monospace (JetBrains Mono) at the paper's exact characters per line —
+  48 at 80 mm, 32 at 58 mm — with star separator lines capped to the paper
+  width, the dotted/dashed/solid Maelezo divider, real
+  Number | Kiwango | Kiasi columns, wrapping, JUMLA (+ amount in words),
+  parties, footer, and a greyed QR placeholder in preview mode.
+- **Tap-to-edit preserved:** each printed line is a tap target tagged by its
+  `ReceiptStyleSection`; repeated sections (the separator rule prints four
+  times) carry the canonical key `style-preview-region-<section>` on the
+  first occurrence and `style-preview-region-<section>-<n>` after that.
+  Tapping jumps/expands/highlights the editor section; from the verify sheet
+  it opens the draft editor landed on that section.
+- **Preview-only 80/58 toggle** (`PreviewPaperWidthToggle`): segmented
+  control in the editor preview panel and under the verify-sheet preview,
+  defaulting to the business paper width. Toggling redraws the preview
+  (`paperWidthMm` 58 or 80) only — it never writes `businesses.paperWidth`,
+  the draft style or the saved style.
+- **l10n:** no new keys — reuses `paper58` / `paper80` / `paperWidth`.
+- **Tests:** +10 — `test/thermal_preview_test.dart` (9: golden line list vs
+  ESC/POS emitted text at 80 and 58 mm; default 80 mm golden lines, tags and
+  48-char columns; 58 mm caps/wrapping; divider + separator styles; JUMLA
+  words; widget monospace metrics both widths; tap tags + unique repeated
+  keys + greyed QR; editor toggle default + preview-only; 58 mm business
+  default) and 1 in `fast_mode_test.dart` (verify-sheet toggle preview-only).
+  Suite: 250 tests.
+- **Not in this commit:** the 27 Dec items 2 (paired Bluetooth devices
+  sheet) and 3 (crossed zero) remain open.
+- **Verification:** `flutter analyze` 0 issues, `flutter test` 250/250.
+
+---
+
 ## 3. Decisions locked in
 
 - The client’s primary workflow is **Halmashauri payment receipts**, not generic
@@ -629,7 +674,7 @@ emulator install, clear the app data:
 - [x] Source backup created
 - [x] Baseline analyze/tests green
 - [x] Feature A — welcome guide, progress, Skip, EN/SW, PIN optional
-- [x] Automated tests green (240/240)
+- [x] Automated tests green (250/250)
 - [x] Emulator smoke check of the update
 - [ ] Full manual walkthrough of all five pages / dark mode / back behavior
 - [x] Feature C — celebration

@@ -606,19 +606,23 @@ void main() {
 
       // 28 Dec rule amendment: the preview shows the REAL next Kumb. Na.
       // (suffix 0 on a fresh DB), a real UUID Na. and the next receipt
-      // serial — no PREVIEW/HAKIKI placeholder text any more.
+      // serial — no PREVIEW/HAKIKI placeholder text any more. The thermal
+      // grid prints them as the printed lines (80 mm: 48 columns, so each
+      // reference fits on one line).
       final expectedKumb = formatKumbNo(0);
-      expect(find.text(expectedKumb), findsOneWidget);
+      expect(find.text('Kumb. Na. $expectedKumb'), findsOneWidget);
       expect(find.text('PREVIEW'), findsNothing);
       expect(find.text('HAKIKI'), findsNothing);
       final naPattern = RegExp(
-        r'^[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}$',
+        r'[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}',
       );
       final naFinder = find.byWidgetPredicate(
         (w) => w is Text && w.data != null && naPattern.hasMatch(w.data!),
       );
       expect(naFinder, findsOneWidget);
-      final previewNa = tester.widget<Text>(naFinder).data!;
+      final previewNa =
+          naPattern.firstMatch(tester.widget<Text>(naFinder).data!)!.group(0)!;
+      expect(find.text('Na. $previewNa'), findsOneWidget);
 
       // Peeking never creates or advances the Kumb. Na. counter.
       final counters = await db.select(db.counters).get();
@@ -656,6 +660,29 @@ void main() {
       await tester.pumpAndSettle();
       await _scrollTo(tester, find.text('Preview — not a receipt'));
       expect(find.textContaining('5,000'), findsWidgets);
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('preview width toggle is preview-only (80/58 mm)',
+        (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+
+      // Default: business paper width 80 -> 48-column grid, 38-star rule.
+      await _scrollTo(tester, find.text('Preview — not a receipt'));
+      expect(find.text('*' * 38), findsNWidgets(4));
+
+      // Toggle to 58 mm: 32-column grid, stars capped to 32 columns.
+      await _scrollTo(tester, find.text('58 mm'));
+      await tester.tap(find.text('58 mm'));
+      await tester.pumpAndSettle();
+      expect(find.text('*' * 32), findsNWidgets(4));
+      expect(find.text('*' * 38), findsNothing);
+      // Preview only: the business paperWidth is unchanged.
+      expect((await db.getBusiness())!.paperWidth, 80);
       await closeTestDb(tester, db);
     });
 

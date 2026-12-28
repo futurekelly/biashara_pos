@@ -13,7 +13,8 @@ import '../../core/utils/money.dart';
 import '../../core/utils/receipt_format.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../l10n/app_localizations.dart';
-import '../receipts/receipt_detail_screen.dart' show HalmashauriReceiptCard;
+import '../receipts/thermal_receipt_preview.dart'
+    show PreviewPaperWidthToggle, ThermalReceiptPreview;
 import '../settings/receipt_style_screen.dart'
     show ReceiptStyleEditResult, ReceiptStyleScreen;
 
@@ -84,6 +85,11 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
   String _previewKumbNo = '';
   String _previewReceiptNo = '';
 
+  /// Preview-only paper width (58 | 80), defaulting to the business paper
+  /// width. Toggling it changes ONLY the thermal-grid preview — it never
+  /// writes businesses.paperWidth or the saved style.
+  int _previewWidth = 80;
+
   final _receiverCtrl = TextEditingController();
   final _payerCtrl = TextEditingController();
   List<String> _recentPayers = const [];
@@ -126,6 +132,7 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
       _loading = false;
       _previewKumbNo = previewKumbNo;
       _previewReceiptNo = previewReceiptNo;
+      _previewWidth = (business?.paperWidth ?? 80) <= 58 ? 58 : 80;
       _draftStyle = ReceiptStyle.decode(business?.receiptStyleJson);
       if (product != null) {
         _lines.add(_FastLine(
@@ -149,8 +156,8 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
   /// Kumb. Na. and receipt serial peeked read-only (never incrementing a
   /// counter) and [_naRef], the Na. generated when this sheet opened and
   /// passed to recordSale on save — so previewed Na. == saved Na. The QR
-  /// is still greyed by [HalmashauriReceiptCard.preview] and the card is
-  /// still labelled "Preview — not a receipt" / "HAKIKI — si risiti".
+  /// is still greyed by the thermal-grid preview and the card is still
+  /// labelled "Preview — not a receipt" / "HAKIKI — si risiti".
   Receipt _previewReceipt(ReceiptStyle style, AppLocalizations l10n) {
     final business = ref.read(currentBusinessProvider);
     final total = Money(_subtotalMinor);
@@ -499,13 +506,22 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
           const SizedBox(height: 4),
           GestureDetector(
             onTap: _busy ? null : () => _openStyleEditor(),
-            child: HalmashauriReceiptCard(
+            child: ThermalReceiptPreview(
               receipt: preview,
+              paperWidthMm: _previewWidth,
               preview: true,
-              // Tapping a receipt region opens the draft editor already
+              // Tapping a printed line opens the draft editor already
               // landed on that section; the outer tap is the fallback for
               // taps on margins and gaps.
               onSectionTap: _busy ? null : _openStyleEditor,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: PreviewPaperWidthToggle(
+              paperWidthMm: _previewWidth,
+              onChanged: (v) => setState(() => _previewWidth = v),
             ),
           ),
           const SizedBox(height: 20),
