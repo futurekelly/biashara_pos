@@ -577,6 +577,10 @@ Second device pass on the thermal-grid preview found two remaining defects:
   absence on Kumb. Na./Na./Tarehe), and checks every text line stays
   inside the preview bounds at font scales 1.0 / 1.5 / 2.0. Suite: 254.
 - **Verification:** `flutter analyze` 0 issues, `flutter test` 254/254.
+- **Version:** **1.0.5+11** (bumped for the v1.0.5 client release; schema
+  stays v8). Open after this: the PDF thermal look (Risiti → thermal 58/80)
+  still shows the crossed zero in the inverted/backslash direction — to fix
+  after the client's review (27 Dec item 3).
 
 ---
 

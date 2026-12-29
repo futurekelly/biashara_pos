@@ -7,7 +7,7 @@ English + Kiswahili, TSh currency.
 The client's primary workflow is **Halmashauri payment receipts**
 (`STAKABADHI YA MALIPO`), with a regular retail sale flow available alongside it.
 
-**Status: v1.0.4** · `flutter analyze` 0 issues · Fast Mode + preview/draft editor · `flutter test` 254/254 passing
+**Status: v1.0.5** · `flutter analyze` 0 issues · Fast Mode + preview/draft editor · `flutter test` 254/254 passing
 
 ---
 
