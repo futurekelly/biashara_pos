@@ -195,14 +195,13 @@ void main() {
         '*** MWISHO WA STAKABADHI ***',
       ]);
       // The three-column rows are exactly 48 chars with right-aligned
-      // Kiwango / Kiasi.
+      // Kiwango / Kiasi and a clear 3-space gap between the amount columns.
       expect(lines[9].text.length, 48);
       expect(lines[9].text.startsWith('Number'), isTrue);
-      expect(lines[9].text.endsWith('Kiwango Kiasi') ||
-          lines[9].text.endsWith('Kiwango  Kiasi'), isTrue);
+      expect(lines[9].text, endsWith('Kiwango   Kiasi'));
       expect(lines[10].text.length, 48);
       expect(lines[10].text.trimLeft(), startsWith('1'));
-      expect(lines[10].text, endsWith('2,000 2,000'));
+      expect(lines[10].text, endsWith('2,000   2,000'));
       // The QR pseudo-line is flagged and never contributes text.
       expect(lines[16].isQr, isTrue);
       expect(
@@ -236,6 +235,30 @@ void main() {
       expect(_textOf(lines), contains('Kumb. Na.'));
     });
 
+    test('Kiwango/Kiasi columns have a clear gap at 80 and 58 mm', () {
+      // 80 mm (48 cols): exact header and value rows.
+      final l80 = buildHalmashauriThermalLines(_receipt(), paperWidthMm: 80);
+      final n80 = l80
+          .where((l) => l.section == ReceiptStyleSection.numbers)
+          .toList();
+      expect(n80, hasLength(2));
+      expect(n80[0].text, 'Number${' ' * 27}Kiwango   Kiasi');
+      expect(n80[1].text, '1${' ' * 34}2,000   2,000');
+      expect(n80[0].text.length, 48);
+      expect(n80[1].text.length, 48);
+
+      // 58 mm (32 cols): exact header and value rows.
+      final l58 = buildHalmashauriThermalLines(_receipt(), paperWidthMm: 58);
+      final n58 = l58
+          .where((l) => l.section == ReceiptStyleSection.numbers)
+          .toList();
+      expect(n58, hasLength(2));
+      expect(n58[0].text, 'Number${' ' * 11}Kiwango   Kiasi');
+      expect(n58[1].text, '1${' ' * 18}2,000   2,000');
+      expect(n58[0].text.length, 32);
+      expect(n58[1].text.length, 32);
+    });
+
     test('divider and separator styles flow through the line list', () {
       final style = ReceiptStyle.halmashauriDefault().copyWith(
         separator: const SeparatorStyle(
@@ -259,6 +282,7 @@ void main() {
       );
       final div80 =
           l80.singleWhere((l) => l.section == ReceiptStyleSection.divider);
+      expect(div80.align, ReceiptAlign.center);
       expect(div80.text.length, 40);
       expect(div80.text, startsWith('- - - '));
 
@@ -311,6 +335,40 @@ void main() {
       final divSolid =
           solid.singleWhere((l) => l.section == ReceiptStyleSection.divider);
       expect(divSolid.text, '-' * 20);
+    });
+
+    test('divider is centred on the paper at 80 and 58 mm (exact content)',
+        () {
+      // Default count 38, dashed ("vistari").
+      final dashedStyle = ReceiptStyle.halmashauriDefault().copyWith(
+        maelezoDivider: const DividerStyleConfig(style: DividerStyle.dashed),
+      );
+      final dashed38 =
+          List.generate(38, (i) => i.isEven ? '-' : ' ').join();
+
+      // 80 mm: 38-char rule, centred on the 48-column paper.
+      final at80 = buildHalmashauriThermalLines(
+        _receipt(style: dashedStyle),
+        paperWidthMm: 80,
+      );
+      final div80 =
+          at80.singleWhere((l) => l.section == ReceiptStyleSection.divider);
+      expect(div80.align, ReceiptAlign.center,
+          reason: 'a short rule must be centred on the 48-column paper');
+      expect(div80.text, dashed38);
+
+      // 58 mm: capped to the 32-column paper, still centred.
+      final dashed32 =
+          List.generate(32, (i) => i.isEven ? '-' : ' ').join();
+      final at58 = buildHalmashauriThermalLines(
+        _receipt(style: dashedStyle),
+        paperWidthMm: 58,
+      );
+      final div58 =
+          at58.singleWhere((l) => l.section == ReceiptStyleSection.divider);
+      expect(div58.align, ReceiptAlign.center);
+      expect(div58.text, dashed32);
+      expect(div58.text.length, 32);
     });
 
     test('JUMLA carries the amount in words', () {
@@ -458,6 +516,90 @@ void main() {
         matching: find.byType(Opacity),
       ));
       expect(qrOpacity.opacity, 0.25);
+    });
+
+    testWidgets('dashed Maelezo divider renders centred in the preview',
+        (tester) async {
+      final style = ReceiptStyle.halmashauriDefault().copyWith(
+        maelezoDivider: const DividerStyleConfig(style: DividerStyle.dashed),
+      );
+      await tester.pumpWidget(host(
+        SingleChildScrollView(
+          child: Center(
+            child: SizedBox(
+              width: 320,
+              child: ThermalReceiptPreview(
+                receipt: _receipt(style: style),
+                paperWidthMm: 80,
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      final dashed = List.generate(38, (i) => i.isEven ? '-' : ' ').join();
+      final rule = find.text(dashed);
+      expect(rule, findsOneWidget);
+      expect(tester.widget<Text>(rule).textAlign, TextAlign.center);
+    });
+
+    testWidgets(
+        'slashed zero overlay: on shows slashes on amount lines only, off does not',
+        (tester) async {
+      Future<void> pumpWith(bool slashed) async {
+        final style =
+            ReceiptStyle.halmashauriDefault().copyWith(slashedZero: slashed);
+        await tester.pumpWidget(host(
+          SingleChildScrollView(
+            child: Center(
+              child: SizedBox(
+                width: 320,
+                child: ThermalReceiptPreview(
+                  receipt: _receipt(style: style),
+                  paperWidthMm: 80,
+                ),
+              ),
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+      }
+
+      // Off (default): no slash overlays anywhere.
+      await pumpWith(false);
+      expect(find.byKey(const ValueKey('thermal-slash-total-0')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('thermal-slash-numbers-1')),
+        findsNothing,
+      );
+
+      // On: the JUMLA line and the Kiwango/Kiasi values row get the overlay.
+      await pumpWith(true);
+      expect(
+        find.byKey(const ValueKey('thermal-slash-total-0')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('thermal-slash-numbers-1')),
+        findsOneWidget,
+      );
+      // Kumb. Na. / Na. / Tarehe stay plain even though they contain zeros.
+      expect(
+        find.byKey(const ValueKey('thermal-slash-reference-0')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('thermal-slash-reference-1')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('thermal-slash-date-0')),
+        findsNothing,
+      );
+
+      // Back off: overlays disappear again.
+      await pumpWith(false);
+      expect(find.byKey(const ValueKey('thermal-slash-total-0')), findsNothing);
     });
   });
 

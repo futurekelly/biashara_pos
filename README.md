@@ -7,7 +7,7 @@ English + Kiswahili, TSh currency.
 The client's primary workflow is **Halmashauri payment receipts**
 (`STAKABADHI YA MALIPO`), with a regular retail sale flow available alongside it.
 
-**Status: v1.0.4** · `flutter analyze` 0 issues · Fast Mode + preview/draft editor · `flutter test` 250/250 passing
+**Status: v1.0.4** · `flutter analyze` 0 issues · Fast Mode + preview/draft editor · `flutter test` 254/254 passing
 
 ---
 
@@ -139,7 +139,7 @@ lib/
   l10n/          ARB sources + generated delegates
 packages/
   pos_universal_printer_android/   local Android printer plugin fork
-test/                             250 tests
+test/                             254 tests
 tool/generate_bpos_icons.ps1      launcher icon generator
 ```
 

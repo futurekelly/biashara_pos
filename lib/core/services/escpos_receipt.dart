@@ -231,17 +231,22 @@ List<ThermalLine> buildHalmashauriThermalLines(
   }
 
   /// Three columns. The style's bold flag is applied when printing.
+  ///
+  /// The two amount columns (Kiwango / Kiasi) are separated by a clear
+  /// [columnGap] of spaces so the rate and the amount never touch — on
+  /// both 80 mm (48 cols) and 58 mm (32 cols).
   String triple(String left, String mid, String right) {
     final w = width;
     final l = _ascii(left);
     final m = _ascii(mid);
     final r = _ascii(right);
-    final midEnd = w - r.length - 1;
     const leftCol = 8;
+    const columnGap = 3;
+    final midEnd = w - r.length - columnGap;
     if (midEnd - m.length < leftCol + 1) return '$l $m $r';
     var line = l.padRight(leftCol);
     line += ' ' * (midEnd - m.length - line.length) + m;
-    line += ' $r';
+    line += ' ' * columnGap + r;
     return line.length > w ? line.substring(0, w) : line;
   }
 
@@ -343,7 +348,9 @@ List<ThermalLine> buildHalmashauriThermalLines(
     lines.add(ThermalLine(
       text: _ascii(dividerText(style.maelezoDivider)),
       section: ReceiptStyleSection.divider,
-      align: ReceiptAlign.left,
+      // Centred on the paper width (48 cols @ 80 mm, 32 @ 58 mm) — a
+      // short dashed/dotted rule no longer hugs the left edge.
+      align: ReceiptAlign.center,
       bold: style.maelezoDivider.bold,
       size: ReceiptSize.normal,
     ));

@@ -1,6 +1,6 @@
 # Biashara POS — Architecture Map
 
-**Status:** v1.0.4 · schema v8 · Fast Mode + preview/draft editor (tap-to-edit preview; real preview identifiers; thermal-grid preview) · Flutter 3.50.1 / Dart 3.14
+**Status:** v1.0.4 · schema v8 · Fast Mode + preview/draft editor (tap-to-edit preview; real preview identifiers; thermal-grid preview + slashed-zero overlay) · Flutter 3.50.1 / Dart 3.14
 **Purpose:** the map every session reads first. Paths are relative to the repo root.
 Update this file when a structural fact changes (new table, new renderer, new gate).
 
@@ -106,7 +106,12 @@ There is a **central gate** now: `halmashauriModeProvider`
 - `features/receipts/thermal_receipt_preview.dart` — `ThermalReceiptPreview`
   renders `buildHalmashauriThermalLines` as monospace lines at the exact
   chars-per-line of the paper (48 @ 80 mm, 32 @ 58 mm), greyed QR
-  placeholder in preview mode, greyed/real QR otherwise.
+  placeholder in preview mode, greyed/real QR otherwise. When
+  `style.slashedZero` is on it overlays the crossed zero on amount lines
+  only (numbers values row + JUMLA line, `_SlashedZeroPainter`, same
+  geometry as the PDF `slashed()`); Kumb. Na. / Na. / Tarehe stay plain.
+  The Maelezo divider line is centred on the paper width; `triple()`
+  keeps a 3-space gap before the Kiasi column at both widths.
 - `app_shell.dart` — 3 tabs for Halmashauri (`/home`, `/receipts`,
   `/settings`); `app_router.dart` redirects `/sale` and `/receipt-success`
   to `/home` **after** the PIN gate.
@@ -229,7 +234,7 @@ One file. Infrastructure providers (`databaseProvider`, repositories,
 
 ---
 
-## 9. Test map (250 tests)
+## 9. Test map (254 tests)
 
 | Area | File(s) |
 |---|---|
@@ -246,7 +251,7 @@ One file. Infrastructure providers (`databaseProvider`, repositories,
 | Sale flow + nav + non-regression | `test/widget_test.dart`, `test/sell_overflow_test.dart`, `test/remove_demo_data_test.dart`, `test/settings_discount_test.dart`, `test/dashboard_currency_test.dart` |
 | Overflows | `test/onboarding_overflow_test.dart`, `test/printer_settings_overflow_test.dart` |
 
-Run: `flutter analyze` (0 issues) · `flutter test` (250).
+Run: `flutter analyze` (0 issues) · `flutter test` (254).
 
 ---
 

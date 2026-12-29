@@ -3,7 +3,7 @@
 **Date:** 4 December 2026
 **Build state:** v1 candidate · Android-first · offline-only (SQLite/Drift)
 **Primary client use:** Halmashauri-style payment receipts (STAKABADHI YA MALIPO)
-**Current verification:** `flutter analyze` 0 issues · `flutter test` 250/250 passing
+**Current verification:** `flutter analyze` 0 issues · `flutter test` 254/254 passing
 
 ---
 
@@ -521,6 +521,37 @@ the document-style card.
 
 ---
 
+### 2.15 Thermal preview fixes from Kelvin's device test — 28 Dec Commit C (29 December 2026)
+
+Three fixes from the 29 Dec device smoke test of Commit B:
+
+- **Column gap:** `triple()` in the shared line builder now puts a
+  **3-space gap** before the right-aligned Kiasi column (was 1 space), at
+  both widths (48 cols @ 80 mm, 32 @ 58 mm). Preview and print share the
+  same rows, so both get the wider spacing.
+- **Centred divider:** the Maelezo divider line (`dividerText`) is now
+  **centred on the paper width** (`ReceiptAlign.center`) at 80 mm and
+  58 mm — dashed (vistari), dotted and solid all sit centred under the
+  header instead of hugging the left edge. Shared line builder, so the
+  ESC/POS writer and the preview both centre it.
+- **Crossed zero in the thermal preview:** `ThermalReceiptPreview` now
+  draws the slash overlay when `style.slashedZero` is on — **amount lines
+  only** (the Kiwango/Kiasi values row and the JUMLA line); Kumb. Na.,
+  Na., Tarehe and all other lines stay plain. Geometry matches the PDF
+  `slashed()` overlay (0.55 × digit-cell width, 0.62 em tall, 0.075 em
+  stroke, top-right → bottom-left, centred on the zero glyph).
+- **Not changed:** the thermal preview is NOT replaced by the PDF
+  preview; the "Pakua" (download PDF) path stays the way to check print
+  alignment.
+- **Tests:** +4 in `test/thermal_preview_test.dart` (exact Kiwango/Kiasi
+  rows at 80 and 58 mm; divider centred at 80 and 58 mm with exact
+  content; widget: dashed divider renders `TextAlign.center`; widget:
+  slashed-zero overlay on/off, amount lines only, Kumb. Na./Na./Tarehe
+  plain). Golden line-list test updated for the new spacing. Suite: 254.
+- **Verification:** `flutter analyze` 0 issues, `flutter test` 254/254.
+
+---
+
 ## 3. Decisions locked in
 
 - The client’s primary workflow is **Halmashauri payment receipts**, not generic
@@ -674,7 +705,7 @@ emulator install, clear the app data:
 - [x] Source backup created
 - [x] Baseline analyze/tests green
 - [x] Feature A — welcome guide, progress, Skip, EN/SW, PIN optional
-- [x] Automated tests green (250/250)
+- [x] Automated tests green (254/254)
 - [x] Emulator smoke check of the update
 - [ ] Full manual walkthrough of all five pages / dark mode / back behavior
 - [x] Feature C — celebration

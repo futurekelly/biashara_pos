@@ -125,23 +125,69 @@ class ThermalReceiptPreview extends StatelessWidget {
                 ),
               );
             } else {
-              child = SizedBox(
-                height: lineHeight,
-                child: Text(
-                  line.text,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.clip,
-                  textAlign: _textAlign(line.align),
-                  style: TextStyle(
-                    fontFamily: 'JetBrainsMono',
-                    fontSize: fontSize,
-                    height: 1.35,
-                    fontWeight: line.bold ? FontWeight.w700 : FontWeight.w400,
-                    color: Colors.black87,
-                  ),
-                ),
+              final textStyle = TextStyle(
+                fontFamily: 'JetBrainsMono',
+                fontSize: fontSize,
+                height: 1.35,
+                fontWeight: line.bold ? FontWeight.w700 : FontWeight.w400,
+                color: Colors.black87,
               );
+              // Crossed zero (sifuri iliyokatwa): amount lines only —
+              // the Kiwango/Kiasi rows and the JUMLA line. Kumb. Na.,
+              // Na., Tarehe and every other line stay plain.
+              final isAmountLine =
+                  line.section == ReceiptStyleSection.numbers ||
+                      line.section == ReceiptStyleSection.total;
+              final showSlashes = receipt.style.slashedZero &&
+                  isAmountLine &&
+                  line.text.contains('0');
+              if (showSlashes) {
+                child = SizedBox(
+                  height: lineHeight,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Text(
+                          line.text,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.clip,
+                          textAlign: _textAlign(line.align),
+                          style: textStyle,
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            key: ValueKey(
+                              'thermal-slash-${line.section.name}-$occurrence',
+                            ),
+                            painter: _SlashedZeroPainter(
+                              text: line.text,
+                              textAlign: _textAlign(line.align),
+                              fontSize: fontSize,
+                              bold: line.bold,
+                              width: contentWidth,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              } else {
+                child = SizedBox(
+                  height: lineHeight,
+                  child: Text(
+                    line.text,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.clip,
+                    textAlign: _textAlign(line.align),
+                    style: textStyle,
+                  ),
+                );
+              }
             }
 
             children.add(
@@ -202,3 +248,92 @@ class PreviewPaperWidthToggle extends StatelessWidget {
     );
   }
 }
+
+/// Draws the crossed-zero strokes over a thermal-grid line.
+///
+/// Same geometry as the PDF's `slashed()` (pdf_service.dart): for every
+/// `0` glyph a diagonal stroke runs from the cell's top-right to its
+/// bottom-left, width `0.55 × digitWidth`, height `0.62 em`, stroke
+/// `0.075 em`, centred horizontally in the 0.6 em monospace cell and
+/// vertically on the digit (JetBrains Mono digit height 0.73 em).
+/// Monospace math — no extra characters, so the line keeps its exact
+/// width and alignment.
+class _SlashedZeroPainter extends CustomPainter {
+  final String text;
+  final TextAlign textAlign;
+  final double fontSize;
+  final bool bold;
+  final double width;
+
+  const _SlashedZeroPainter({
+    required this.text,
+    required this.textAlign,
+    required this.fontSize,
+    required this.bold,
+    required this.width,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final style = TextStyle(
+      fontFamily: 'JetBrainsMono',
+      fontSize: fontSize,
+      height: 1.35,
+      fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+      color: Colors.black87,
+    );
+    // Measure the same text the Text widget paints, to find the baseline.
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+      textAlign: textAlign,
+    )..layout(minWidth: width, maxWidth: width);
+    final baseline = tp.computeDistanceToActualBaseline(
+      TextBaseline.alphabetic,
+    );
+
+    // JetBrains Mono advances 0.6 em per glyph.
+    final charWidth = fontSize * 0.6;
+    final textWidth = text.length * charWidth;
+    final double startX = switch (textAlign) {
+      TextAlign.center => (width - textWidth) / 2,
+      TextAlign.right => width - textWidth,
+      _ => 0,
+    };
+
+    final slashWidth = charWidth * 0.55;
+    final slashHeight = fontSize * 0.62;
+    final strokeWidth = fontSize * 0.075;
+    // JetBrains Mono digits sit on the baseline at 0.73 em height.
+    final centreY = baseline - fontSize * 0.73 / 2;
+    final top = centreY - slashHeight / 2;
+
+    final paint = Paint()
+      ..color = Colors.black87
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.butt
+      ..style = PaintingStyle.stroke;
+
+    for (var i = 0; i < text.length; i++) {
+      if (text[i] != '0') continue;
+      final cellLeft = startX + i * charWidth;
+      final left = cellLeft + (charWidth - slashWidth) / 2;
+      // Top-right to bottom-left, as in the PDF overlay.
+      canvas.drawLine(
+        Offset(left + slashWidth, top),
+        Offset(left, top + slashHeight),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SlashedZeroPainter old) =>
+      old.text != text ||
+      old.textAlign != textAlign ||
+      old.fontSize != fontSize ||
+      old.bold != bold ||
+      old.width != width;
+}
+
