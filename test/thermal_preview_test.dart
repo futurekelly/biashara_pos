@@ -544,19 +544,26 @@ void main() {
     });
 
     testWidgets(
-        'slashed zero overlay: on shows slashes on amount lines only, off does not',
+        'slashed zero uses the font glyph on amount lines only; alignment fits the paper',
         (tester) async {
-      Future<void> pumpWith(bool slashed) async {
+      Future<void> pumpWith(bool slashed, {double textScale = 1.0}) async {
         final style =
             ReceiptStyle.halmashauriDefault().copyWith(slashedZero: slashed);
-        await tester.pumpWidget(host(
-          SingleChildScrollView(
-            child: Center(
-              child: SizedBox(
-                width: 320,
-                child: ThermalReceiptPreview(
-                  receipt: _receipt(style: style),
-                  paperWidthMm: 80,
+        await tester.pumpWidget(MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: Center(
+                  child: SizedBox(
+                    width: 320,
+                    child: ThermalReceiptPreview(
+                      receipt: _receipt(style: style),
+                      paperWidthMm: 80,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -565,7 +572,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      // Off (default): no slash overlays anywhere.
+      // Off (default): amount lines carry no slashed-zero feature anywhere.
       await pumpWith(false);
       expect(find.byKey(const ValueKey('thermal-slash-total-0')), findsNothing);
       expect(
@@ -573,16 +580,21 @@ void main() {
         findsNothing,
       );
 
-      // On: the JUMLA line and the Kiwango/Kiasi values row get the overlay.
+      // On: the JUMLA line and the Kiwango/Kiasi values row use the font's
+      // OWN slashed-zero glyph (FontFeature.slashedZero) — never a painted
+      // stroke — so the crossed zero looks exactly like the Risiti card.
       await pumpWith(true);
-      expect(
-        find.byKey(const ValueKey('thermal-slash-total-0')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('thermal-slash-numbers-1')),
-        findsOneWidget,
-      );
+      final totalLine = find.byKey(const ValueKey('thermal-slash-total-0'));
+      final numbersLine =
+          find.byKey(const ValueKey('thermal-slash-numbers-1'));
+      expect(totalLine, findsOneWidget);
+      expect(numbersLine, findsOneWidget);
+      for (final f in [totalLine, numbersLine]) {
+        final text = tester.widget<Text>(f);
+        expect(text.style!.fontFeatures, isNotNull);
+        expect(text.style!.fontFeatures!.any((x) => x.feature == 'zero'),
+            isTrue);
+      }
       // Kumb. Na. / Na. / Tarehe stay plain even though they contain zeros.
       expect(
         find.byKey(const ValueKey('thermal-slash-reference-0')),
@@ -597,7 +609,30 @@ void main() {
         findsNothing,
       );
 
-      // Back off: overlays disappear again.
+      // Alignment: every line is fitted inside the 300 px paper width —
+      // including with a large phone font scale — so the right-hand
+      // Kiwango/Kiasi columns never run off the card.
+      for (final scale in [1.0, 1.5, 2.0]) {
+        await pumpWith(true, textScale: scale);
+        final preview = tester.getRect(find.byType(ThermalReceiptPreview));
+        final texts = find.descendant(
+          of: find.byType(ThermalReceiptPreview),
+          matching: find.byType(Text),
+        );
+        for (final element in texts.evaluate()) {
+          final rect = tester.getRect(find.byWidget(element.widget));
+          expect(rect.left, greaterThanOrEqualTo(preview.left - 0.01),
+              reason: 'textScale $scale left: ${(element.widget as Text).data}');
+          expect(rect.right, lessThanOrEqualTo(preview.right + 0.01),
+              reason: 'textScale $scale right: ${(element.widget as Text).data}');
+        }
+        final header = tester.widget<Text>(find.text(
+          'Number${' ' * 27}Kiwango   Kiasi',
+        ));
+        expect(header.textScaler, TextScaler.noScaling);
+      }
+
+      // Back off: the slashed-zero keys disappear again.
       await pumpWith(false);
       expect(find.byKey(const ValueKey('thermal-slash-total-0')), findsNothing);
     });

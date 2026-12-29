@@ -534,20 +534,48 @@ Three fixes from the 29 Dec device smoke test of Commit B:
   58 mm — dashed (vistari), dotted and solid all sit centred under the
   header instead of hugging the left edge. Shared line builder, so the
   ESC/POS writer and the preview both centre it.
-- **Crossed zero in the thermal preview:** `ThermalReceiptPreview` now
-  draws the slash overlay when `style.slashedZero` is on — **amount lines
-  only** (the Kiwango/Kiasi values row and the JUMLA line); Kumb. Na.,
-  Na., Tarehe and all other lines stay plain. Geometry matches the PDF
-  `slashed()` overlay (0.55 × digit-cell width, 0.62 em tall, 0.075 em
-  stroke, top-right → bottom-left, centred on the zero glyph).
+- **Crossed zero in the thermal preview (CORRECTED 30 Dec — see §2.16):**
+  the Commit C version hand-painted a diagonal stroke with a
+  `CustomPainter` over the text; that looked like a forged backslash in the
+  wrong direction. The preview now uses the font's own slashed-zero glyph
+  (`FontFeature.slashedZero()`) on amount lines only (the Kiwango/Kiasi
+  values row and the JUMLA line); Kumb. Na., Na., Tarehe and all other
+  lines stay plain.
 - **Not changed:** the thermal preview is NOT replaced by the PDF
   preview; the "Pakua" (download PDF) path stays the way to check print
   alignment.
 - **Tests:** +4 in `test/thermal_preview_test.dart` (exact Kiwango/Kiasi
   rows at 80 and 58 mm; divider centred at 80 and 58 mm with exact
   content; widget: dashed divider renders `TextAlign.center`; widget:
-  slashed-zero overlay on/off, amount lines only, Kumb. Na./Na./Tarehe
-  plain). Golden line-list test updated for the new spacing. Suite: 254.
+  slashed-zero on/off, amount lines only, Kumb. Na./Na./Tarehe plain).
+  Golden line-list test updated for the new spacing. Suite: 254.
+- **Verification:** `flutter analyze` 0 issues, `flutter test` 254/254.
+
+---
+
+### 2.16 Thermal preview: natural crossed zero + aligned columns — Kelvin's device test fix (30 December 2026)
+
+Second device pass on the thermal-grid preview found two remaining defects:
+
+- **Crossed zero looked forged:** §2.15 painted a diagonal stroke in a
+  `CustomPainter` (top-right → bottom-left). The preview now applies the
+  font's own `FontFeature.slashedZero()` to the amount lines (the
+  Kiwango/Kiasi values row and the JUMLA line) — exactly what the Risiti
+  card's `_numericStyle` does — so the crossed zero is the natural glyph,
+  the same as the Risiti page and Pakua. Kumb. Na./Na./Tarehe stay plain.
+  The painter is deleted.
+- **Kiwango/Kiasi misaligned and clipped off-screen:** lines were laid out
+  at a fixed 48-column monospace size computed from a 0.6 em advance and
+  ignored the phone's font scale, so the right-hand columns ran past the
+  card edge. Every line is now rendered with `TextScaler.noScaling` inside
+  a `FittedBox(fit: BoxFit.scaleDown)` aligned to the line's own
+  alignment — the full 48-column row (and 32 at 58 mm) fits inside the
+  paper width at any font scale, with the columns in the same positions
+  as the printed line (3-space Kiwango/Kiasi gap, centred divider).
+- **Tests:** the slashed-zero widget test now asserts the
+  `FontFeature.slashedZero()` feature on amount lines only (and its
+  absence on Kumb. Na./Na./Tarehe), and checks every text line stays
+  inside the preview bounds at font scales 1.0 / 1.5 / 2.0. Suite: 254.
 - **Verification:** `flutter analyze` 0 issues, `flutter test` 254/254.
 
 ---

@@ -1,6 +1,6 @@
 # Biashara POS — Architecture Map
 
-**Status:** v1.0.4 · schema v8 · Fast Mode + preview/draft editor (tap-to-edit preview; real preview identifiers; thermal-grid preview + slashed-zero overlay) · Flutter 3.50.1 / Dart 3.14
+**Status:** v1.0.4 · schema v8 · Fast Mode + preview/draft editor (tap-to-edit preview; real preview identifiers; thermal-grid preview with font slashed zero) · Flutter 3.50.1 / Dart 3.14
 **Purpose:** the map every session reads first. Paths are relative to the repo root.
 Update this file when a structural fact changes (new table, new renderer, new gate).
 
@@ -106,12 +106,15 @@ There is a **central gate** now: `halmashauriModeProvider`
 - `features/receipts/thermal_receipt_preview.dart` — `ThermalReceiptPreview`
   renders `buildHalmashauriThermalLines` as monospace lines at the exact
   chars-per-line of the paper (48 @ 80 mm, 32 @ 58 mm), greyed QR
-  placeholder in preview mode, greyed/real QR otherwise. When
-  `style.slashedZero` is on it overlays the crossed zero on amount lines
-  only (numbers values row + JUMLA line, `_SlashedZeroPainter`, same
-  geometry as the PDF `slashed()`); Kumb. Na. / Na. / Tarehe stay plain.
-  The Maelezo divider line is centred on the paper width; `triple()`
-  keeps a 3-space gap before the Kiasi column at both widths.
+  placeholder in preview mode, greyed/real QR otherwise. Every line uses
+  `TextScaler.noScaling` inside a `FittedBox(scaleDown)` aligned to the
+  line's alignment, so a full-width row never clips off the right edge at
+  any phone font scale. When `style.slashedZero` is on it applies the
+  font's own `FontFeature.slashedZero()` to amount lines only (numbers
+  values row + JUMLA line, like the Risiti card `_numericStyle`); Kumb.
+  Na. / Na. / Tarehe stay plain. The Maelezo divider line is centred on
+  the paper width; `triple()` keeps a 3-space gap before the Kiasi column
+  at both widths.
 - `app_shell.dart` — 3 tabs for Halmashauri (`/home`, `/receipts`,
   `/settings`); `app_router.dart` redirects `/sale` and `/receipt-success`
   to `/home` **after** the PIN gate.

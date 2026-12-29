@@ -16,6 +16,17 @@ import '../../l10n/app_localizations.dart';
 /// are exactly the printed text. Drawn in monospace at the paper's exact
 /// characters per line — 48 at 80 mm, 32 at 58 mm.
 ///
+/// Every line is fitted inside the paper width (`FittedBox.scaleDown`,
+/// `TextScaler.noScaling`) so a full-width 48-column row — including the
+/// Kiwango/Kiasi columns — never runs off the right edge, whatever the
+/// phone's font scale.
+///
+/// Crossed zero (sifuri iliyokatwa): when `style.slashedZero` is on, the
+/// amount lines (Kiwango/Kiasi values row and JUMLA) use the font's own
+/// slashed-zero glyph (`FontFeature.slashedZero()`, the same feature the
+/// Risiti card uses) — never a painted stroke. Kumb. Na., Na., Tarehe
+/// and every other line stay plain.
+///
 /// Each printed line is tappable and reports the [ReceiptStyleSection] it
 /// belongs to. Repeated sections (the separator rule prints four times)
 /// carry the canonical key `style-preview-region-<section>` on their first
@@ -125,69 +136,57 @@ class ThermalReceiptPreview extends StatelessWidget {
                 ),
               );
             } else {
+              // Crossed zero (sifuri iliyokatwa): amount lines only — the
+              // Kiwango/Kiasi values row and the JUMLA line. Kumb. Na.,
+              // Na., Tarehe and every other line stay plain. Uses the
+              // font's OWN slashed-zero glyph (FontFeature.slashedZero,
+              // exactly like the Risiti card `_numericStyle`) — a natural
+              // crossed zero, never a painted stroke.
+              final isAmountLine =
+                  line.section == ReceiptStyleSection.numbers ||
+                      line.section == ReceiptStyleSection.total;
+              final showSlashes =
+                  receipt.style.slashedZero && isAmountLine && !line.isQr;
               final textStyle = TextStyle(
                 fontFamily: 'JetBrainsMono',
                 fontSize: fontSize,
                 height: 1.35,
                 fontWeight: line.bold ? FontWeight.w700 : FontWeight.w400,
                 color: Colors.black87,
+                fontFeatures: showSlashes
+                    ? const [FontFeature.slashedZero()]
+                    : null,
               );
-              // Crossed zero (sifuri iliyokatwa): amount lines only —
-              // the Kiwango/Kiasi rows and the JUMLA line. Kumb. Na.,
-              // Na., Tarehe and every other line stay plain.
-              final isAmountLine =
-                  line.section == ReceiptStyleSection.numbers ||
-                      line.section == ReceiptStyleSection.total;
-              final showSlashes = receipt.style.slashedZero &&
-                  isAmountLine &&
-                  line.text.contains('0');
-              if (showSlashes) {
-                child = SizedBox(
-                  height: lineHeight,
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: Text(
-                          line.text,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.clip,
-                          textAlign: _textAlign(line.align),
-                          style: textStyle,
-                        ),
-                      ),
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: CustomPaint(
-                            key: ValueKey(
-                              'thermal-slash-${line.section.name}-$occurrence',
-                            ),
-                            painter: _SlashedZeroPainter(
-                              text: line.text,
-                              textAlign: _textAlign(line.align),
-                              fontSize: fontSize,
-                              bold: line.bold,
-                              width: contentWidth,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              } else {
-                child = SizedBox(
-                  height: lineHeight,
-                  child: Text(
-                    line.text,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.clip,
-                    textAlign: _textAlign(line.align),
-                    style: textStyle,
-                  ),
-                );
-              }
+              // FittedBox(scaleDown) keeps the whole line inside the paper
+              // width (the font's real advance can be a hair wider than
+              // 0.6 em, which clipped the right-hand Kiasi column before)
+              // and aligns short lines exactly like the printed line.
+              // TextScaler.noScaling: the grid width is computed from the
+              // paper columns, so the phone's accessibility font scale must
+              // not stretch the line past the card (that is what pushed
+              // Kiwango/Kiasi off the right edge).
+              final text = Text(
+                line.text,
+                key: showSlashes
+                    ? ValueKey(
+                        'thermal-slash-${line.section.name}-$occurrence',
+                      )
+                    : null,
+                maxLines: 1,
+                softWrap: false,
+                textAlign: _textAlign(line.align),
+                textScaler: TextScaler.noScaling,
+                style: textStyle,
+              );
+              child = SizedBox(
+                height: lineHeight,
+                width: double.infinity,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: _alignment(line.align),
+                  child: text,
+                ),
+              );
             }
 
             children.add(
@@ -248,92 +247,3 @@ class PreviewPaperWidthToggle extends StatelessWidget {
     );
   }
 }
-
-/// Draws the crossed-zero strokes over a thermal-grid line.
-///
-/// Same geometry as the PDF's `slashed()` (pdf_service.dart): for every
-/// `0` glyph a diagonal stroke runs from the cell's top-right to its
-/// bottom-left, width `0.55 × digitWidth`, height `0.62 em`, stroke
-/// `0.075 em`, centred horizontally in the 0.6 em monospace cell and
-/// vertically on the digit (JetBrains Mono digit height 0.73 em).
-/// Monospace math — no extra characters, so the line keeps its exact
-/// width and alignment.
-class _SlashedZeroPainter extends CustomPainter {
-  final String text;
-  final TextAlign textAlign;
-  final double fontSize;
-  final bool bold;
-  final double width;
-
-  const _SlashedZeroPainter({
-    required this.text,
-    required this.textAlign,
-    required this.fontSize,
-    required this.bold,
-    required this.width,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final style = TextStyle(
-      fontFamily: 'JetBrainsMono',
-      fontSize: fontSize,
-      height: 1.35,
-      fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
-      color: Colors.black87,
-    );
-    // Measure the same text the Text widget paints, to find the baseline.
-    final tp = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-      textAlign: textAlign,
-    )..layout(minWidth: width, maxWidth: width);
-    final baseline = tp.computeDistanceToActualBaseline(
-      TextBaseline.alphabetic,
-    );
-
-    // JetBrains Mono advances 0.6 em per glyph.
-    final charWidth = fontSize * 0.6;
-    final textWidth = text.length * charWidth;
-    final double startX = switch (textAlign) {
-      TextAlign.center => (width - textWidth) / 2,
-      TextAlign.right => width - textWidth,
-      _ => 0,
-    };
-
-    final slashWidth = charWidth * 0.55;
-    final slashHeight = fontSize * 0.62;
-    final strokeWidth = fontSize * 0.075;
-    // JetBrains Mono digits sit on the baseline at 0.73 em height.
-    final centreY = baseline - fontSize * 0.73 / 2;
-    final top = centreY - slashHeight / 2;
-
-    final paint = Paint()
-      ..color = Colors.black87
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.butt
-      ..style = PaintingStyle.stroke;
-
-    for (var i = 0; i < text.length; i++) {
-      if (text[i] != '0') continue;
-      final cellLeft = startX + i * charWidth;
-      final left = cellLeft + (charWidth - slashWidth) / 2;
-      // Top-right to bottom-left, as in the PDF overlay.
-      canvas.drawLine(
-        Offset(left + slashWidth, top),
-        Offset(left, top + slashHeight),
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _SlashedZeroPainter old) =>
-      old.text != text ||
-      old.textAlign != textAlign ||
-      old.fontSize != fontSize ||
-      old.bold != bold ||
-      old.width != width;
-}
-
