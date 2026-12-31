@@ -88,6 +88,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
   // Controllers live in the State: creating them in build() resets the
   // cursor on every keystroke.
   final _titleCtrl = TextEditingController();
+  final _titleFocus = FocusNode();
   final _wordsCtrl = TextEditingController();
 
   bool get _isSale => widget.saleId != null;
@@ -118,6 +119,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
       controller.dispose();
     }
     _titleCtrl.dispose();
+    _titleFocus.dispose();
     _wordsCtrl.dispose();
     super.dispose();
   }
@@ -140,13 +142,21 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final target = _sectionKeys[section]?.currentContext;
-      if (target == null) return;
-      Scrollable.ensureVisible(
-        target,
-        alignment: 0.04,
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
-      );
+      if (target != null) {
+        Scrollable.ensureVisible(
+          target,
+          alignment: 0.04,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+        );
+      }
+      if (section == ReceiptStyleSection.title) {
+        // ExpansionTile builds its body on the frame after expand(), so
+        // focus the title field once the expanded body is mounted.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _titleFocus.requestFocus();
+        });
+      }
     });
   }
 
@@ -637,7 +647,9 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TextField(
+            key: const ValueKey('style-title-field'),
             controller: _titleCtrl,
+            focusNode: _titleFocus,
             decoration: InputDecoration(
               labelText: l10n.styleTitleText,
               hintText: l10n.styleTitleTextHint,

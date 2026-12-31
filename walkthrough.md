@@ -3,7 +3,7 @@
 **Date:** 4 December 2026
 **Build state:** v1 candidate · Android-first · offline-only (SQLite/Drift)
 **Primary client use:** Halmashauri-style payment receipts (STAKABADHI YA MALIPO)
-**Current verification:** `flutter analyze` 0 issues · `flutter test` 254/254 passing
+**Current verification:** `flutter analyze` 0 issues · `flutter test` 268/268 passing
 
 ---
 
@@ -584,6 +584,41 @@ Second device pass on the thermal-grid preview found two remaining defects:
 
 ---
 
+### 2.17 Tap-to-type preview + emergency Kumb. Na. override (30 December 2026)
+
+- **Verify-sheet preview taps focus inputs:** tapping Idadi / Kiwango / Kiasi
+  focuses the matching bidhaa field; Mpokea/Mlipaji focus their inputs; bidhaa
+  focuses its rate field. Idadi is directly typeable beside the steppers.
+- **Style-editor heading tap:** expands Title, scrolls it into view and
+  focuses `style-title-field`; typing updates the live preview.
+- **Kumb. Na. rule amended openly:** automatic remains the default; manual
+  suffix edit is reachable only by tapping the Kumb. Na. line in the verify
+  preview. Prefix is fixed; suffix must be unused across issued and voided
+  sales or saving is blocked with plain EN/SW copy; a free value requires a
+  confirmation dialog. Inside `recordSale`'s transaction the counter advances
+  past a manual value that is >= the next automatic value, while a gap-fill
+  below the counter leaves it unchanged. The final Kumb. Na. is stored on the
+  sale and used by the QR payload and reprints. Saved receipts are never
+  editable; Na. stays automatic.
+- **PDF slashed-zero:** `section(...)` now has the same zero-free guard as
+  `tableRow`; zero-free numeric content stays byte-identical to
+  `slashedZero: false` (test normalizes only volatile `/CreationDate` and
+  `/ID`).
+- **Tests (+14 total in this commit):** `halmashauri_receipt_test.dart` +5
+  (issued/voided suffix blocked, counter jump, gap-fill, manual value in
+  sale + final QR); `fast_mode_test.dart` +4 (preview tap-focus targets,
+  Kumb suffix edit/save, automatic default + restore, verify heading focus);
+  `receipt_style_editor_test.dart` +1 (editor heading focus);
+  `thermal_preview_test.dart` +1 (field target routing; Na. stays
+  section-only); `receipt_style_render_test.dart` +3 (PDF slashed-zero
+  geometry, forward-slash painter, all-layout byte change; zero-free content
+  stays identical after normalizing volatile `/CreationDate` and `/ID`).
+  Suite: 268.
+- **Verification:** `flutter analyze` 0 issues, `flutter test` 268/268.
+- **Schema:** unchanged at v8.
+
+---
+
 ## 3. Decisions locked in
 
 - The client’s primary workflow is **Halmashauri payment receipts**, not generic
@@ -737,7 +772,7 @@ emulator install, clear the app data:
 - [x] Source backup created
 - [x] Baseline analyze/tests green
 - [x] Feature A — welcome guide, progress, Skip, EN/SW, PIN optional
-- [x] Automated tests green (254/254)
+- [x] Automated tests green (268/268)
 - [x] Emulator smoke check of the update
 - [ ] Full manual walkthrough of all five pages / dark mode / back behavior
 - [x] Feature C — celebration
@@ -751,3 +786,4 @@ emulator install, clear the app data:
 - [ ] Install the arm64 release on the real phone
 - [x] Clean ZIP export (biashara-pos-v1-2026-12-04.zip)
 - [x] 27 Dec item 1 -- tap-to-edit preview (sticky preview, tappable regions, receipt-order sections)
+- [x] 30 Dec -- tap-to-type preview + emergency Kumb. Na. override (rule amended)

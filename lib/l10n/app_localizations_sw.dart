@@ -1557,4 +1557,33 @@ class AppLocalizationsSw extends AppLocalizations {
   @override
   String get receiptTemplateHint =>
       'Risiti za zamani hubaki na kiolezo zilichotolewa nacho.';
+
+  @override
+  String get kumbEditTitle => 'Hariri Kumb. Na.';
+
+  @override
+  String get kumbSuffixLabel => 'Tarakimu za mwisho';
+
+  @override
+  String kumbAutomaticNext(String kumb) {
+    return 'Inayofuata kiotomatiki: $kumb';
+  }
+
+  @override
+  String get kumbUseAutomatic => 'Tumia kiotomatiki';
+
+  @override
+  String get kumbInvalidSuffix => 'Weka tarakimu hadi 10';
+
+  @override
+  String get kumbNoInUse =>
+      'Namba hii ya Kumb. Na. tayari imetumika. Weka namba nyingine.';
+
+  @override
+  String get kumbManualConfirmTitle => 'Tumia Kumb. Na. hii kwa mkono?';
+
+  @override
+  String kumbManualConfirmBody(String kumb) {
+    return 'Risiti itatumia $kumb. Nambari za kiotomatiki zitaendelea baada ya hii. Haiwezi kubadilishwa baada ya kuhifadhi.';
+  }
 }

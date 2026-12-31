@@ -296,6 +296,17 @@ class SaleLineInput {
   });
 }
 
+/// Thrown when a manually entered Kumb. Na. suffix is already used by an
+/// issued or voided sale. Kumb. Na. suffixes are never reused.
+class KumbNoInUseException implements Exception {
+  final String kumbNo;
+
+  const KumbNoInUseException(this.kumbNo);
+
+  @override
+  String toString() => 'KumbNoInUseException($kumbNo)';
+}
+
 class SaleRepository {
   final AppDatabase db;
   SaleRepository(this.db);
@@ -352,6 +363,14 @@ class SaleRepository {
     final rows = await db.select(db.counters).get();
     if (rows.isEmpty) return formatKumbNo(0);
     return formatKumbNo(rows.first.nextSuffix);
+  }
+
+  /// True when [suffix] is already used by ANY sale row - issued or
+  /// voided. Manual Kumb. Na. entry checks this before accepting a value.
+  Future<bool> isKumbSuffixUsed(int suffix) async {
+    final query = db.select(db.sales)
+      ..where((s) => s.kumbNo.equals(formatKumbNo(suffix)));
+    return (await query.get()).isNotEmpty;
   }
 
   /// Daily serial of a receipt number: the part after the dash for
@@ -464,6 +483,15 @@ class SaleRepository {
   /// null/blank keeps the old behaviour — [generateNaRef] inside this
   /// transaction. The Na. is a random opaque reference, never a counter,
   /// so previewing it never affects numbering.
+  ///
+  /// [kumbSuffixOverride] (30 Dec, rule amended openly): emergency manual
+  /// Kumb. Na. suffix entered from the verify-sheet preview. The prefix is
+  /// fixed by [formatKumbNo]; the suffix must be unused across issued AND
+  /// voided sales or [KumbNoInUseException] is thrown. The counter still
+  /// advances past a manual value >= the current next suffix, while a
+  /// gap-fill below the counter leaves it unchanged - all inside this
+  /// transaction. The final Kumb. Na. is stored on the sale and is what
+  /// the QR payload and reprints use. Null keeps automatic numbering.
   Future<Sale> recordSale({
     required int? customerId,
     required List<SaleLineInput> lines,
@@ -478,11 +506,14 @@ class SaleRepository {
     String? paidBy,
     String? styleOverride,
     String? naRefOverride,
+    int? kumbSuffixOverride,
   }) async {
     final now = DateTime.now();
     return db.transaction(() async {
       final receiptNo = await _nextReceiptNoFor(now);
-      final kumbNo = await _nextKumbNo();
+      final kumbNo = kumbSuffixOverride == null
+          ? await _nextKumbNo()
+          : await _applyManualKumbNo(kumbSuffixOverride);
       // The Na. reference: the caller's pre-generated value when supplied
       // (Fast Mode verify sheet preview == saved Na.), otherwise generated
       // here, inside the same transaction as the receipt number and
@@ -597,6 +628,44 @@ class SaleRepository {
       CountersCompanion(nextSuffix: Value(next + 1)),
     );
     return formatKumbNo(next);
+  }
+
+  /// Applies an emergency manual Kumb. Na. suffix inside [recordSale]'s
+  /// transaction. The fixed prefix is added by [formatKumbNo]; a suffix
+  /// already used by an issued or voided sale is rejected. The counter
+  /// advances past a manual value that is >= the current next suffix; a
+  /// gap-fill below the counter leaves the counter unchanged.
+  Future<String> _applyManualKumbNo(int suffix) async {
+    if (suffix < 0 || suffix > 9999999999) {
+      throw ArgumentError.value(
+        suffix,
+        'kumbSuffixOverride',
+        'Kumb. Na. suffix must be 0..9999999999',
+      );
+    }
+    final kumbNo = formatKumbNo(suffix);
+    final existing = await (db.select(db.sales)
+          ..where((s) => s.kumbNo.equals(kumbNo)))
+        .get();
+    if (existing.isNotEmpty) {
+      throw KumbNoInUseException(kumbNo);
+    }
+    final rows = await db.select(db.counters).get();
+    final current = rows.isEmpty ? 0 : rows.first.nextSuffix;
+    final next = current > suffix ? current : suffix + 1;
+    if (rows.isEmpty) {
+      await db.into(db.counters).insert(
+            CountersCompanion.insert(
+              id: const Value(1),
+              nextSuffix: Value(next),
+            ),
+          );
+    } else {
+      await (db.update(db.counters)..where((t) => t.id.equals(1))).write(
+        CountersCompanion(nextSuffix: Value(next)),
+      );
+    }
+    return kumbNo;
   }
 
   /// Saves a payment-party name for future suggestions, if it is not

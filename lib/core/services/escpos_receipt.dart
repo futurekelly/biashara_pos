@@ -24,6 +24,19 @@ import '../utils/receipt_format.dart';
 /// of fiscal validity. The footer is the neutral "ASANTE - THANK YOU".
 int thermalLineWidth(int paperWidthMm) => paperWidthMm <= 58 ? 32 : 48;
 
+/// Field-level tap target carried by a [ThermalLine] in the live preview.
+/// Lines without a target keep the section-level tap behaviour.
+enum ThermalTapTarget {
+  kumb,
+  receiver,
+  payer,
+  itemName,
+  itemValues,
+  itemQty,
+  itemRate,
+  itemAmount,
+}
+
 /// Builds the ESC/POS command sequence for [receipt].
 /// The returned builder is ready to print (`build()` gives the bytes).
 ///
@@ -156,6 +169,13 @@ class ThermalLine {
   /// the preview draws a greyed QR placeholder).
   final bool isQr;
 
+  /// Optional field-level tap target (verify-sheet preview). Null keeps
+  /// the existing section-only behaviour for the style editor.
+  final ThermalTapTarget? tapTarget;
+
+  /// Index into [Receipt.lines] for per-item targets.
+  final int? itemIndex;
+
   const ThermalLine({
     required this.text,
     required this.section,
@@ -163,6 +183,8 @@ class ThermalLine {
     required this.bold,
     required this.size,
     this.isQr = false,
+    this.tapTarget,
+    this.itemIndex,
   });
 }
 
@@ -205,13 +227,21 @@ List<ThermalLine> buildHalmashauriThermalLines(
 
   // Adds one styled text line. `_ascii` is applied here so the line list
   // is exactly what reaches the printer (and what the preview shows).
-  void add(String text, ReceiptStyleSection section, SectionStyle s) {
+  void add(
+    String text,
+    ReceiptStyleSection section,
+    SectionStyle s, {
+    ThermalTapTarget? tapTarget,
+    int? itemIndex,
+  }) {
     lines.add(ThermalLine(
       text: _ascii(text),
       section: section,
       align: s.align,
       bold: s.bold,
       size: _effectiveThermalSize(s.size, paperWidthMm),
+      tapTarget: tapTarget,
+      itemIndex: itemIndex,
     ));
   }
 
@@ -317,22 +347,30 @@ List<ThermalLine> buildHalmashauriThermalLines(
   // Reference block. Centred (tra2 style) puts the label on its own line
   // and centres the wrapped value beneath it; left keeps the shipped
   // label+value pairing.
-  void addReference(String label, String value) {
+  void addReference(
+    String label,
+    String value, {
+    ThermalTapTarget? tapTarget,
+  }) {
     final s = style.reference;
     if (s.align == ReceiptAlign.center) {
-      add(label, ReceiptStyleSection.reference, s);
+      add(label, ReceiptStyleSection.reference, s, tapTarget: tapTarget);
       for (final chunk in _wrap(_ascii(value), lineWidthFor(s.size))) {
-        add(chunk, ReceiptStyleSection.reference, s);
+        add(chunk, ReceiptStyleSection.reference, s, tapTarget: tapTarget);
       }
     } else {
       for (final line in pairWrapped(label, value, s)) {
-        add(line, ReceiptStyleSection.reference, s);
+        add(line, ReceiptStyleSection.reference, s, tapTarget: tapTarget);
       }
     }
   }
 
   addReference('Na.', receipt.naRef ?? '');
-  addReference('Kumb. Na.', receipt.kumbNo ?? '');
+  addReference(
+    'Kumb. Na.',
+    receipt.kumbNo ?? '',
+    tapTarget: ThermalTapTarget.kumb,
+  );
   add('Tarehe: ${formatReceiptDateTime(receipt.date)}',
       ReceiptStyleSection.date, style.date);
   if (receipt.status == 'voided') {
@@ -355,10 +393,17 @@ List<ThermalLine> buildHalmashauriThermalLines(
       size: ReceiptSize.normal,
     ));
   }
-  for (final line in receipt.lines) {
+  for (var i = 0; i < receipt.lines.length; i++) {
+    final line = receipt.lines[i];
     final w = lineWidthFor(style.itemRows.size);
     for (final chunk in _wrap(line.name, w)) {
-      add(chunk, ReceiptStyleSection.itemRows, style.itemRows);
+      add(
+        chunk,
+        ReceiptStyleSection.itemRows,
+        style.itemRows,
+        tapTarget: ThermalTapTarget.itemName,
+        itemIndex: i,
+      );
     }
     // Table rows ignore the section's size (existing ESC/POS behaviour);
     // only the bold flag applies.
@@ -380,6 +425,8 @@ List<ThermalLine> buildHalmashauriThermalLines(
       align: ReceiptAlign.left,
       bold: boldNumbers,
       size: ReceiptSize.normal,
+      tapTarget: ThermalTapTarget.itemValues,
+      itemIndex: i,
     ));
   }
   addSeparator();
@@ -412,10 +459,20 @@ List<ThermalLine> buildHalmashauriThermalLines(
   // Payer / receiver — wrapped, never truncated.
   for (final line in pairWrapped('Mpokea Fedha:', receipt.receivedBy ?? '',
       style.parties)) {
-    add(line, ReceiptStyleSection.parties, style.parties);
+    add(
+      line,
+      ReceiptStyleSection.parties,
+      style.parties,
+      tapTarget: ThermalTapTarget.receiver,
+    );
   }
   for (final line in pairWrapped('Mlipaji:', receipt.paidBy ?? '', style.parties)) {
-    add(line, ReceiptStyleSection.parties, style.parties);
+    add(
+      line,
+      ReceiptStyleSection.parties,
+      style.parties,
+      tapTarget: ThermalTapTarget.payer,
+    );
   }
 
   // Genuine QR code of the receipt reference payload (model 2, ECC M,

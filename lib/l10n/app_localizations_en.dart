@@ -1554,4 +1554,33 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get receiptTemplateHint =>
       'Historical receipts keep the template they were issued with.';
+
+  @override
+  String get kumbEditTitle => 'Edit Kumb. Na.';
+
+  @override
+  String get kumbSuffixLabel => 'Last digits';
+
+  @override
+  String kumbAutomaticNext(String kumb) {
+    return 'Automatic next: $kumb';
+  }
+
+  @override
+  String get kumbUseAutomatic => 'Use automatic';
+
+  @override
+  String get kumbInvalidSuffix => 'Enter up to 10 digits';
+
+  @override
+  String get kumbNoInUse =>
+      'This Kumb. Na. number is already used. Enter a different number.';
+
+  @override
+  String get kumbManualConfirmTitle => 'Use this Kumb. Na. manually?';
+
+  @override
+  String kumbManualConfirmBody(String kumb) {
+    return 'The receipt will use $kumb. Automatic numbering will continue after it. This cannot be changed after saving.';
+  }
 }

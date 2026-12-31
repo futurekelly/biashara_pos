@@ -326,6 +326,27 @@ void main() {
     await closeTestDb(tester, db);
   });
 
+  testWidgets('tapping the preview heading expands Title and focuses its field',
+      (tester) async {
+    final db = await _business(await openTestDb());
+    await _openEditor(tester, db);
+
+    await _tapPreviewRegion(tester, 'title');
+    expect(_isExpanded(tester, 'title'), isTrue);
+    final titleField = find.byKey(const ValueKey('style-title-field'));
+    expect(titleField, findsOneWidget);
+    expect(
+      tester.widget<TextField>(titleField).focusNode!.hasFocus,
+      isTrue,
+      reason: 'tapping the preview heading must focus the title field',
+    );
+
+    await tester.enterText(titleField, 'RISITI MAALUM');
+    await tester.pumpAndSettle();
+    expect(find.text('RISITI MAALUM'), findsWidgets);
+    await closeTestDb(tester, db);
+  });
+
   testWidgets('the sticky preview can be collapsed and shown again',
       (tester) async {
     final db = await _business(await openTestDb());

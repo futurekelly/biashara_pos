@@ -3061,6 +3061,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Historical receipts keep the template they were issued with.'**
   String get receiptTemplateHint;
+
+  /// No description provided for @kumbEditTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit Kumb. Na.'**
+  String get kumbEditTitle;
+
+  /// No description provided for @kumbSuffixLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Last digits'**
+  String get kumbSuffixLabel;
+
+  /// No description provided for @kumbAutomaticNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic next: {kumb}'**
+  String kumbAutomaticNext(String kumb);
+
+  /// No description provided for @kumbUseAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Use automatic'**
+  String get kumbUseAutomatic;
+
+  /// No description provided for @kumbInvalidSuffix.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter up to 10 digits'**
+  String get kumbInvalidSuffix;
+
+  /// No description provided for @kumbNoInUse.
+  ///
+  /// In en, this message translates to:
+  /// **'This Kumb. Na. number is already used. Enter a different number.'**
+  String get kumbNoInUse;
+
+  /// No description provided for @kumbManualConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Use this Kumb. Na. manually?'**
+  String get kumbManualConfirmTitle;
+
+  /// No description provided for @kumbManualConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The receipt will use {kumb}. Automatic numbering will continue after it. This cannot be changed after saving.'**
+  String kumbManualConfirmBody(String kumb);
 }
 
 class _AppLocalizationsDelegate

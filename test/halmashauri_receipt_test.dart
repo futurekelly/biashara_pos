@@ -54,6 +54,7 @@ Future<(Sale, Receipt)> _recordHalmashauriSale(
   int priceMinor = 5000000, // TSh 50,000 — the sample receipt's total.
   String productName = 'Entertainment (MAMBALI)',
   String? naRefOverride,
+  int? kumbSuffixOverride,
 }) async {
   final productId = await insertTestProduct(
     db,
@@ -89,6 +90,7 @@ Future<(Sale, Receipt)> _recordHalmashauriSale(
     receivedBy: receivedBy,
     paidBy: paidBy,
     naRefOverride: naRefOverride,
+    kumbSuffixOverride: kumbSuffixOverride,
   );
   return (sale, await buildReceipt(db, sale));
 }
@@ -436,6 +438,129 @@ void main() {
     expect(blank.naRef, isNot(blank.kumbNo));
     expect(blank.naRef, isNot(previewedNa));
     expect(blank.naRef!.trim(), isNotEmpty);
+  });
+
+  // --- Emergency manual Kumb. Na. override (30 Dec, rule amended) ----------
+
+  test('manual Kumb. Na. suffix already issued is blocked', () async {
+    await _setHalmashauriBusiness(db);
+    final repo = SaleRepository(db);
+    final (first, _) = await _recordHalmashauriSale(db);
+    expect(first.kumbNo, _kumbFirst);
+    expect(await repo.isKumbSuffixUsed(0), isTrue);
+
+    await expectLater(
+      _recordHalmashauriSale(
+        db,
+        productName: 'Chai 500g',
+        priceMinor: 50000,
+        kumbSuffixOverride: 0,
+      ),
+      throwsA(isA<KumbNoInUseException>()),
+    );
+    expect((await db.select(db.sales).get()).length, 1,
+        reason: 'blocked override creates no sale');
+    expect(await _counterValue(db), 1,
+        reason: 'blocked override leaves the counter unchanged');
+  });
+
+  test('voided sale Kumb. Na. suffix cannot be reused manually', () async {
+    await _setHalmashauriBusiness(db);
+    final repo = SaleRepository(db);
+    final (first, _) = await _recordHalmashauriSale(db);
+    await repo.voidSale(first.id, 'mistake');
+    expect(await repo.isKumbSuffixUsed(0), isTrue,
+        reason: 'voided sales stay in the uniqueness check');
+
+    await expectLater(
+      _recordHalmashauriSale(
+        db,
+        productName: 'Chai 500g',
+        priceMinor: 50000,
+        kumbSuffixOverride: 0,
+      ),
+      throwsA(isA<KumbNoInUseException>()),
+    );
+    expect(await _counterValue(db), 1);
+    final (next, _) = await _recordHalmashauriSale(
+      db,
+      productName: 'Maji 1L',
+      priceMinor: 10000,
+    );
+    expect(next.kumbNo, _kumbSecond);
+  });
+
+  test('manual suffix above the counter jumps the counter past it', () async {
+    await _setHalmashauriBusiness(db);
+    final (sale, _) = await _recordHalmashauriSale(
+      db,
+      productName: 'Manual jump',
+      priceMinor: 10000,
+      kumbSuffixOverride: 5,
+    );
+    expect(sale.kumbNo, formatKumbNo(5));
+    expect(await _counterValue(db), 6);
+
+    final (next, _) = await _recordHalmashauriSale(
+      db,
+      productName: 'After jump',
+      priceMinor: 10000,
+    );
+    expect(next.kumbNo, formatKumbNo(6),
+        reason: 'automatic numbering continues after the manual value');
+    expect(await _counterValue(db), 7);
+  });
+
+  test('gap-fill suffix below the counter leaves the counter unchanged',
+      () async {
+    await _setHalmashauriBusiness(db);
+    await _recordHalmashauriSale(
+      db,
+      productName: 'Raise counter',
+      priceMinor: 10000,
+      kumbSuffixOverride: 4,
+    );
+    expect(await _counterValue(db), 5);
+
+    final (gap, _) = await _recordHalmashauriSale(
+      db,
+      productName: 'Fill gap',
+      priceMinor: 10000,
+      kumbSuffixOverride: 2,
+    );
+    expect(gap.kumbNo, formatKumbNo(2));
+    expect(await _counterValue(db), 5,
+        reason: 'gap-fill must not move the counter backwards or forwards');
+
+    final (next, _) = await _recordHalmashauriSale(
+      db,
+      productName: 'Next automatic',
+      priceMinor: 10000,
+    );
+    expect(next.kumbNo, formatKumbNo(5));
+  });
+
+  test('manual Kumb. Na. is stored in the sale and final QR payload',
+      () async {
+    await _setHalmashauriBusiness(db);
+    const manualSuffix = 42;
+    final manualKumb = formatKumbNo(manualSuffix);
+    final repo = SaleRepository(db);
+    final (sale, receipt) = await _recordHalmashauriSale(
+      db,
+      productName: 'Manual QR',
+      priceMinor: 50000,
+      kumbSuffixOverride: manualSuffix,
+    );
+    expect(sale.kumbNo, manualKumb);
+    expect(receipt.kumbNo, manualKumb);
+    expect(receipt.qrPayload, startsWith('KUMB:$manualKumb|'));
+    final reprint = await buildReceipt(db, sale);
+    expect(reprint.kumbNo, manualKumb);
+    expect(reprint.qrPayload, receipt.qrPayload);
+    expect(await repo.isKumbSuffixUsed(manualSuffix), isTrue);
+    expect(await repo.peekNextKumbNo(), formatKumbNo(manualSuffix + 1),
+        reason: 'counter advanced past the manual suffix');
   });
 
   test('deleting demo data never reuses a kumbNo', () async {

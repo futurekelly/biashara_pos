@@ -16,6 +16,70 @@ typedef PdfFontLoader = Future<ByteData> Function(String assetPath);
 /// emerald header); thermal pages are narrow and strictly monochrome.
 enum ReceiptPdfLayout { a4, thermal58, thermal80 }
 
+/// PDF-point geometry for the forward slash through JetBrains Mono's zero.
+///
+/// The endpoints come from the `zero` alternate's slash centreline in em,
+/// relative to the digit cell origin and baseline. PDF user space is y-up,
+/// so the lower-left to upper-right direction is a true `/`, not `\`.
+class PdfSlashedZeroStroke {
+  const PdfSlashedZeroStroke({
+    required this.start,
+    required this.end,
+    required this.strokeWidth,
+  });
+
+  factory PdfSlashedZeroStroke.atDigit({
+    required double fontSize,
+    int digitIndex = 0,
+  }) {
+    return PdfSlashedZeroStroke(
+      start: PdfPoint(
+        (digitIndex * advanceEm + _startXEm) * fontSize,
+        (baselineEm + _startYEm) * fontSize,
+      ),
+      end: PdfPoint(
+        (digitIndex * advanceEm + _endXEm) * fontSize,
+        (baselineEm + _endYEm) * fontSize,
+      ),
+      strokeWidth: _strokeWidthEm * fontSize,
+    );
+  }
+
+  static const double advanceEm = 0.6;
+  static const double lineHeightEm = 1.32;
+
+  static const double baselineEm = 0.30;
+  static const double _startXEm = 0.0949346;
+  static const double _startYEm = 0.1167185;
+  static const double _endXEm = 0.5050654;
+  static const double _endYEm = 0.6132815;
+  static const double _strokeWidthEm = 0.057337;
+
+  final PdfPoint start;
+  final PdfPoint end;
+  final double strokeWidth;
+}
+
+/// Draws a forward slash for each zero in [zeroIndices] at [fontSize].
+void paintSlashedZeroStrokes(
+  PdfGraphics canvas, {
+  required double fontSize,
+  required Iterable<int> zeroIndices,
+}) {
+  for (final index in zeroIndices) {
+    final stroke = PdfSlashedZeroStroke.atDigit(
+      fontSize: fontSize,
+      digitIndex: index,
+    );
+    canvas
+      ..setStrokeColor(PdfColors.black)
+      ..setLineWidth(stroke.strokeWidth)
+      ..moveTo(stroke.start.x, stroke.start.y)
+      ..lineTo(stroke.end.x, stroke.end.y)
+      ..strokePath();
+  }
+}
+
 /// Genuine PDF receipts, built from the recorded sale (Money minor units).
 /// Never fabricates TRA/EFD data — the PDF ends with the neutral
 /// "ASANTE · THANK YOU" footer and carries no fiscal wording at all.
@@ -284,7 +348,10 @@ class PdfReceiptService implements PdfService {
       SectionStyle s, {
       bool numeric = false,
     }) {
-      final content = numeric && receiptStyle.slashedZero && s.font == ReceiptFont.mono
+      final content = numeric &&
+              receiptStyle.slashedZero &&
+              s.font == ReceiptFont.mono &&
+              text.contains('0')
           ? slashed(text, styleOf(s))
           : pw.Text(
               text,
@@ -332,7 +399,7 @@ class PdfReceiptService implements PdfService {
 
       pw.Widget cell(String text, pw.TextAlign align, {bool bold = false}) {
         final style = bold ? styleOf(s.copyWith(bold: true)) : st;
-        if (!useSlashed) {
+        if (!useSlashed || !text.contains('0')) {
           return pw.Text(text, style: style, textAlign: align);
         }
         return pw.Align(
@@ -534,18 +601,14 @@ class PdfReceiptService implements PdfService {
   /// zero is not offered for sans sections.
   pw.Widget slashed(String text, pw.TextStyle style) {
     final fontSize = style.fontSize ?? 8;
-    // JetBrains Mono advances 0.6 em per glyph.
-    final digitWidth = fontSize * 0.6;
-    final width = text.length * digitWidth;
-    final height = fontSize * 1.25;
     final zeros = <int>[];
     for (var i = 0; i < text.length; i++) {
       if (text[i] == '0') zeros.add(i);
     }
     if (zeros.isEmpty) return pw.Text(text, style: style);
 
-    final slashWidth = digitWidth * 0.55;
-    final slashHeight = fontSize * 0.62;
+    final width = text.length * PdfSlashedZeroStroke.advanceEm * fontSize;
+    final height = PdfSlashedZeroStroke.lineHeightEm * fontSize;
     return pw.SizedBox(
       width: width,
       height: height,
@@ -555,25 +618,17 @@ class PdfReceiptService implements PdfService {
           // the true glyph origin — no alignment offset involved.
           pw.Positioned(
             left: 0,
-            top: (height - fontSize * 1.15) / 2,
+            top: 0,
             child: pw.Text(text, style: style),
           ),
-          for (final i in zeros)
-            pw.Positioned(
-              left: i * digitWidth + (digitWidth - slashWidth) / 2,
-              top: (height - slashHeight) / 2,
-              child: pw.CustomPaint(
-                size: PdfPoint(slashWidth, slashHeight),
-                painter: (canvas, size) {
-                  canvas
-                    ..setStrokeColor(PdfColors.black)
-                    ..setLineWidth(fontSize * 0.075)
-                    ..moveTo(size.x, 0)
-                    ..lineTo(0, size.y)
-                    ..strokePath();
-                },
-              ),
+          pw.CustomPaint(
+            size: PdfPoint(width, height),
+            painter: (canvas, _) => paintSlashedZeroStrokes(
+              canvas,
+              fontSize: fontSize,
+              zeroIndices: zeros,
             ),
+          ),
         ],
       ),
     );

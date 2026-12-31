@@ -4,6 +4,8 @@
 // The thermal path is asserted through the text lines it emits (the bytes
 // are not text-searchable, but the lines are); the PDF path is asserted by
 // generating real bytes with the default and a custom style.
+import 'dart:convert';
+
 import 'package:biashara_pos/core/data/halmashauri.dart';
 import 'package:biashara_pos/core/data/receipt.dart';
 import 'package:biashara_pos/core/data/receipt_style.dart';
@@ -12,44 +14,68 @@ import 'package:biashara_pos/core/services/pdf_service.dart';
 import 'package:biashara_pos/core/utils/money.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pdf/pdf.dart';
 
-Receipt _receipt({ReceiptStyle? style, String status = 'paid'}) => Receipt(
-      saleId: 1,
-      receiptNo: '20261205-0007',
-      status: status,
-      date: DateTime(2026, 12, 6, 22, 35, 14),
-      businessName: 'Halmashauri ya Juma',
-      businessAddress: null,
-      businessPhone: null,
-      businessEmail: null,
-      tin: null,
-      customerName: 'Walk-in',
-      lines: const [
-        ReceiptLine(
-          name: 'Mahindi',
-          qty: 1,
-          unitPrice: Money(200000),
-          lineTotal: Money(200000),
-        ),
-      ],
-      subtotal: const Money(200000),
-      discountAmount: const Money(0),
-      discountLabel: null,
-      taxRatePercent: 0,
-      taxAmount: const Money(0),
-      total: const Money(200000),
-      paymentMethod: 'cash',
-      paymentReference: null,
-      tendered: const Money(200000),
-      changeDue: const Money(0),
-      currency: 'TSH',
-      kumbNo: 'MC1353562023000262024250000000001',
-      naRef: '72C87034-2F1F-40E5-A9B8-6E0FCF4816D3',
-      receivedBy: 'Juma Khamis',
-      paidBy: 'Amina Juma',
-      template: ReceiptTemplate.halmashauri,
-      style: style ?? ReceiptStyle.halmashauriDefault(),
-    );
+Receipt _receipt({
+  ReceiptStyle? style,
+  String status = 'paid',
+  int totalMinor = 200000,
+}) {
+  final total = Money(totalMinor);
+  return Receipt(
+    saleId: 1,
+    receiptNo: '20261205-0007',
+    status: status,
+    date: DateTime(2026, 12, 6, 22, 35, 14),
+    businessName: 'Halmashauri ya Juma',
+    businessAddress: null,
+    businessPhone: null,
+    businessEmail: null,
+    tin: null,
+    customerName: 'Walk-in',
+    lines: [
+      ReceiptLine(
+        name: 'Mahindi',
+        qty: 1,
+        unitPrice: total,
+        lineTotal: total,
+      ),
+    ],
+    subtotal: total,
+    discountAmount: const Money(0),
+    discountLabel: null,
+    taxRatePercent: 0,
+    taxAmount: const Money(0),
+    total: total,
+    paymentMethod: 'cash',
+    paymentReference: null,
+    tendered: total,
+    changeDue: const Money(0),
+    currency: 'TSH',
+    kumbNo: 'MC1353562023000262024250000000001',
+    naRef: '72C87034-2F1F-40E5-A9B8-6E0FCF4816D3',
+    receivedBy: 'Juma Khamis',
+    paidBy: 'Amina Juma',
+    template: ReceiptTemplate.halmashauri,
+    style: style ?? ReceiptStyle.halmashauriDefault(),
+  );
+}
+
+/// Strips only the two volatile PDF trailer/metadata fields (the document
+/// `/ID`, generated with a random seed, and `/CreationDate`, stamped from
+/// the wall clock) so two renders of identical content compare byte-for-byte.
+List<int> _normalizeVolatilePdfMetadata(List<int> bytes) {
+  var text = latin1.decode(bytes);
+  text = text.replaceAll(
+    RegExp(r'/CreationDate\s*\(D:[^)]*\)'),
+    '/CreationDate (D:00000000000000Z)',
+  );
+  text = text.replaceAll(
+    RegExp(r'/ID\s*\[<[0-9A-Fa-f]+>\s*<[0-9A-Fa-f]+>\]'),
+    '/ID [<0><0>]',
+  );
+  return latin1.encode(text);
+}
 
 /// The printable ASCII lines of a built thermal receipt, in order.
 ///
@@ -448,19 +474,79 @@ void main() {
       }
     });
 
-    test('slashed zero changes the rendered PDF bytes', () async {
-      final plain = await service.buildReceiptPdf(
-        _receipt(style: ReceiptStyle.halmashauriDefault()),
-        layout: ReceiptPdfLayout.thermal80,
+    test('slashed-zero geometry follows a forward slash', () {
+      final stroke = PdfSlashedZeroStroke.atDigit(fontSize: 10);
+      expect(stroke.start.x, closeTo(0.949346, 1e-6));
+      expect(stroke.start.y, closeTo(4.167185, 1e-6));
+      expect(stroke.end.x, closeTo(5.050654, 1e-6));
+      expect(stroke.end.y, closeTo(9.132815, 1e-6));
+      expect(stroke.strokeWidth, closeTo(0.57337, 1e-6));
+      expect(stroke.end.x - stroke.start.x, greaterThan(0));
+      expect(stroke.end.y - stroke.start.y, greaterThan(0));
+    });
+
+    test('slashed-zero painter emits a forward slash in PDF content',
+        () async {
+      final pdf = PdfDocument(compress: false);
+      final page = PdfPage(pdf, pageFormat: const PdfPageFormat(100, 100));
+      paintSlashedZeroStrokes(
+        page.getGraphics(),
+        fontSize: 10,
+        zeroIndices: const [0],
       );
-      final slashed = await service.buildReceiptPdf(
-        _receipt(
-          style: ReceiptStyle.halmashauriDefault()
-              .copyWith(slashedZero: true),
-        ),
-        layout: ReceiptPdfLayout.thermal80,
-      );
-      expect(slashed, isNot(equals(plain)));
+      final content = latin1.decode(await pdf.save());
+      final match = RegExp(
+        r'(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?) m\s+'
+        r'(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?) l',
+      ).firstMatch(content);
+      expect(match, isNotNull);
+      final startX = double.parse(match!.group(1)!);
+      final startY = double.parse(match.group(2)!);
+      final endX = double.parse(match.group(3)!);
+      final endY = double.parse(match.group(4)!);
+      expect(endX - startX, greaterThan(0));
+      expect(endY - startY, greaterThan(0));
+    });
+
+    test('slashed zero changes the rendered PDF bytes in every layout',
+        () async {
+      for (final layout in ReceiptPdfLayout.values) {
+        final plain = await service.buildReceiptPdf(
+          _receipt(style: ReceiptStyle.halmashauriDefault()),
+          layout: layout,
+        );
+        final slashed = await service.buildReceiptPdf(
+          _receipt(
+            style: ReceiptStyle.halmashauriDefault()
+                .copyWith(slashedZero: true),
+          ),
+          layout: layout,
+        );
+        expect(slashed, isNot(equals(plain)), reason: '$layout');
+      }
+    });
+
+    test('slashed zero leaves zero-free numeric content byte-identical',
+        () async {
+      final style = ReceiptStyle.halmashauriDefault();
+      for (final layout in ReceiptPdfLayout.values) {
+        final plain = await service.buildReceiptPdf(
+          _receipt(totalMinor: 111100, style: style),
+          layout: layout,
+        );
+        final slashed = await service.buildReceiptPdf(
+          _receipt(
+            totalMinor: 111100,
+            style: style.copyWith(slashedZero: true),
+          ),
+          layout: layout,
+        );
+        expect(
+          _normalizeVolatilePdfMetadata(slashed),
+          equals(_normalizeVolatilePdfMetadata(plain)),
+          reason: '$layout',
+        );
+      }
     });
   });
 }

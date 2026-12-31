@@ -518,6 +518,54 @@ void main() {
       expect(qrOpacity.opacity, 0.25);
     });
 
+    testWidgets(
+        'field targets route Kumb/parties/items and Na. stays section-only',
+        (tester) async {
+      final targets = <String>[];
+      final sections = <ReceiptStyleSection>[];
+      await tester.pumpWidget(host(
+        SingleChildScrollView(
+          child: ThermalReceiptPreview(
+            receipt: _receipt(),
+            paperWidthMm: 80,
+            preview: true,
+            onSectionTap: sections.add,
+            onTargetTap: (target, itemIndex, section) {
+              targets.add('${target.name}:$itemIndex:${section.name}');
+            },
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      Future<void> tapKey(String key) async {
+        final finder = find.byKey(ValueKey(key));
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tapKey('style-preview-region-reference-1');
+      await tapKey('style-preview-region-reference');
+      await tapKey('style-preview-zone-item-0-qty');
+      await tapKey('style-preview-zone-item-0-rate');
+      await tapKey('style-preview-zone-item-0-amount');
+      await tapKey('style-preview-region-parties');
+      await tapKey('style-preview-region-parties-1');
+      await tapKey('style-preview-region-itemRows');
+      expect(targets, const [
+        'kumb:null:reference',
+        'itemQty:0:numbers',
+        'itemRate:0:numbers',
+        'itemAmount:0:numbers',
+        'receiver:null:parties',
+        'payer:null:parties',
+        'itemName:0:itemRows',
+      ]);
+      expect(sections, const [ReceiptStyleSection.reference]);
+    });
+
     testWidgets('dashed Maelezo divider renders centred in the preview',
         (tester) async {
       final style = ReceiptStyle.halmashauriDefault().copyWith(

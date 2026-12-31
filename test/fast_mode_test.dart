@@ -9,6 +9,8 @@ import 'package:biashara_pos/core/providers/providers.dart';
 import 'package:biashara_pos/core/services/printer_driver.dart';
 import 'package:biashara_pos/core/utils/money.dart';
 import 'package:biashara_pos/core/utils/receipt_format.dart';
+import 'package:biashara_pos/features/receipts/thermal_receipt_preview.dart'
+    show ThermalReceiptPreview;
 import 'package:biashara_pos/main.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -335,8 +337,10 @@ void main() {
       // Appears in the line editor and in the live preview card.
       expect(find.text('Mahindi'), findsWidgets);
       // Mpokea prefilled? No prior sale → blank. Fill both names.
-      await tester.enterText(find.byType(TextField).at(2), 'Juma Khamis');
-      await tester.enterText(find.byType(TextField).at(3), 'Amina Juma');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-receiver')), 'Juma Khamis');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-payer')), 'Amina Juma');
       await tester.pumpAndSettle();
       // The Print button is sticky (bottom bar), so it is always tappable.
       await tester.tap(find.text('Print receipt'));
@@ -368,10 +372,13 @@ void main() {
       // qty 2 → amount auto 4,000; override amount to 3,500.
       await tester.tap(find.byIcon(Icons.add_circle_outline).first);
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).at(1), '3500');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-amount-0')), '3500');
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).at(2), 'Juma Khamis');
-      await tester.enterText(find.byType(TextField).at(3), 'Amina Juma');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-receiver')), 'Juma Khamis');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-payer')), 'Amina Juma');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Print receipt'));
       await tester.pumpAndSettle();
@@ -394,8 +401,10 @@ void main() {
       final pid = await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
       await _pumpHal(tester, db);
       await _openFastPrint(tester, db, pid);
-      await tester.enterText(find.byType(TextField).at(2), 'Juma Khamis');
-      await tester.enterText(find.byType(TextField).at(3), 'Amina Juma');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-receiver')), 'Juma Khamis');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-payer')), 'Amina Juma');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Print receipt'));
       await tester.pumpAndSettle();
@@ -404,8 +413,10 @@ void main() {
       final context = tester.element(find.byType(NavigationBar));
       GoRouter.of(context).push('/fast-print/$pid');
       await tester.pumpAndSettle();
-      final receiverField = tester.widget<TextField>(find.byType(TextField).at(2));
-      final payerField = tester.widget<TextField>(find.byType(TextField).at(3));
+      final receiverField = tester
+          .widget<TextField>(find.byKey(const ValueKey('fast-receiver')));
+      final payerField =
+          tester.widget<TextField>(find.byKey(const ValueKey('fast-payer')));
       expect(receiverField.controller!.text, 'Juma Khamis');
       expect(payerField.controller!.text, '');
       await closeTestDb(tester, db);
@@ -417,8 +428,10 @@ void main() {
       final pid = await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
       await _pumpHal(tester, db);
       await _openFastPrint(tester, db, pid);
-      await tester.enterText(find.byType(TextField).at(2), 'Juma Khamis');
-      await tester.enterText(find.byType(TextField).at(3), 'Amina Juma');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-receiver')), 'Juma Khamis');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-payer')), 'Amina Juma');
       await tester.pumpAndSettle();
 
       // The button is sticky; two taps in the same frame.
@@ -596,8 +609,10 @@ void main() {
 
       // Fill the names while the fields are still mounted at the top of
       // the list (the ListView unmounts them once we scroll to the preview).
-      await tester.enterText(find.byType(TextField).at(2), 'Juma Khamis');
-      await tester.enterText(find.byType(TextField).at(3), 'Amina Juma');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-receiver')), 'Juma Khamis');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-payer')), 'Amina Juma');
       await tester.pumpAndSettle();
 
       // The preview card is present with the "not a receipt" label.
@@ -656,10 +671,53 @@ void main() {
       await _openFastPrint(tester, db, pid);
 
       // Rate 2,000 → preview shows 2,000 (JUMLA); change to 5,000.
-      await tester.enterText(find.byType(TextField).at(0), '5000');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-price-0')), '5000');
       await tester.pumpAndSettle();
       await _scrollTo(tester, find.text('Preview — not a receipt'));
       expect(find.textContaining('5,000'), findsWidgets);
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('preview taps focus Kiasi, Kiwango, Idadi, bidhaa and parties',
+        (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+
+      Future<void> tapPreview(String key) async {
+        final finder = find.byKey(ValueKey(key));
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      bool focused(String key) => tester
+          .widget<TextField>(find.byKey(ValueKey(key)))
+          .focusNode!
+          .hasFocus;
+
+      await tapPreview('style-preview-zone-item-0-qty');
+      expect(focused('fast-qty-0'), isTrue,
+          reason: 'Idadi tap must focus the quantity input');
+      await tapPreview('style-preview-zone-item-0-rate');
+      expect(focused('fast-price-0'), isTrue,
+          reason: 'Kiwango tap must focus the rate input');
+      await tapPreview('style-preview-zone-item-0-amount');
+      expect(focused('fast-amount-0'), isTrue,
+          reason: 'Kiasi tap must focus the amount input');
+      await tapPreview('style-preview-region-itemRows');
+      expect(focused('fast-price-0'), isTrue,
+          reason: 'bidhaa tap must focus its editable field');
+      await tapPreview('style-preview-region-parties');
+      expect(focused('fast-receiver'), isTrue,
+          reason: 'Mpokea tap must focus the receiver input');
+      await tapPreview('style-preview-region-parties-1');
+      expect(focused('fast-payer'), isTrue,
+          reason: 'Mlipaji tap must focus the payer input');
       await closeTestDb(tester, db);
     });
 
@@ -683,6 +741,151 @@ void main() {
       expect(find.text('*' * 38), findsNothing);
       // Preview only: the business paperWidth is unchanged.
       expect((await db.getBusiness())!.paperWidth, 80);
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets(
+        'Kumb. Na. suffix edit blocks used values and saves a confirmed manual value',
+        (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      final product = (await ProductRepository(db).getById(pid))!;
+      final totals = Pricing.totals(
+        subtotal: Money(product.priceMinor),
+        discountEnabled: false,
+        discountType: 'percent',
+        discountValue: 0,
+        taxRatePercent: 0,
+        taxInclusive: false,
+      );
+      // Seed suffix 0 so it is already issued.
+      await SaleRepository(db).recordSale(
+        customerId: null,
+        lines: [
+          SaleLineInput(
+            productId: pid,
+            name: product.name,
+            qty: 1,
+            unitPriceMinor: product.priceMinor,
+          ),
+        ],
+        totals: totals,
+        discountType: 'percent',
+        discountValue: 0,
+        taxRatePercent: 0,
+        paymentMethod: 'cash',
+        tendered: totals.total,
+        receivedBy: 'Seed',
+        paidBy: 'Seed',
+      );
+
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-receiver')), 'Juma Khamis');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-payer')), 'Amina Juma');
+      await tester.pumpAndSettle();
+
+      final kumbLine =
+          find.byKey(const ValueKey('style-preview-region-reference-1'));
+      await tester.ensureVisible(kumbLine);
+      await tester.pumpAndSettle();
+      await tester.tap(kumbLine);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Edit Kumb. Na.'), findsOneWidget);
+      expect(find.text(kumbNoPrefix), findsOneWidget);
+      final suffixField = find.byKey(const ValueKey('kumb-suffix-field'));
+
+      // Issued suffix 0 is rejected with a plain message, no confirmation.
+      await tester.enterText(suffixField, '0');
+      await tester.tap(find.byKey(const ValueKey('kumb-suffix-continue')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'This Kumb. Na. number is already used. Enter a different number.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Use this Kumb. Na. manually?'), findsNothing);
+
+      // Free suffix 7 requires confirmation before accepting.
+      await tester.enterText(suffixField, '7');
+      await tester.tap(find.byKey(const ValueKey('kumb-suffix-continue')));
+      await tester.pumpAndSettle();
+      expect(find.text('Use this Kumb. Na. manually?'), findsOneWidget);
+      expect(find.textContaining(formatKumbNo(7)), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('kumb-manual-confirm')));
+      await tester.pumpAndSettle();
+
+      final preview = tester.widget<ThermalReceiptPreview>(
+          find.byType(ThermalReceiptPreview));
+      expect(preview.receipt.kumbNo, formatKumbNo(7));
+      expect(preview.receipt.qrPayload, startsWith('KUMB:${formatKumbNo(7)}|'));
+      expect(find.text('Kumb. Na. ${formatKumbNo(7)}'), findsOneWidget);
+
+      await tester.tap(find.text('Print receipt'));
+      await tester.pumpAndSettle();
+
+      final saved = (await SaleRepository(db).todaysSales())
+          .firstWhere((s) => s.kumbNo == formatKumbNo(7));
+      final receipt = await buildReceipt(db, saved);
+      expect(receipt.qrPayload, startsWith('KUMB:${formatKumbNo(7)}|'));
+      expect(await SaleRepository(db).peekNextKumbNo(), formatKumbNo(8));
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('Kumb. Na. stays automatic until a manual value is confirmed',
+        (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+
+      final kumbLine =
+          find.byKey(const ValueKey('style-preview-region-reference-1'));
+      Future<void> tapKumbLine() async {
+        await tester.ensureVisible(kumbLine);
+        await tester.pumpAndSettle();
+        await tester.tap(kumbLine);
+        await tester.pumpAndSettle();
+      }
+
+      // Submitting the prefilled automatic suffix keeps automatic mode:
+      // no confirmation and no manual marker.
+      await tapKumbLine();
+      await tester.tap(find.byKey(const ValueKey('kumb-suffix-continue')));
+      await tester.pumpAndSettle();
+      expect(find.text('Use this Kumb. Na. manually?'), findsNothing);
+      expect(find.byKey(const ValueKey('kumb-use-automatic')), findsNothing);
+      var preview = tester.widget<ThermalReceiptPreview>(
+          find.byType(ThermalReceiptPreview));
+      expect(preview.receipt.kumbNo, formatKumbNo(0));
+
+      // Accept a manual value, then restore automatic explicitly.
+      await tapKumbLine();
+      await tester.enterText(
+          find.byKey(const ValueKey('kumb-suffix-field')), '9');
+      await tester.tap(find.byKey(const ValueKey('kumb-suffix-continue')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('kumb-manual-confirm')));
+      await tester.pumpAndSettle();
+      preview = tester.widget<ThermalReceiptPreview>(
+          find.byType(ThermalReceiptPreview));
+      expect(preview.receipt.kumbNo, formatKumbNo(9));
+
+      await tapKumbLine();
+      expect(find.byKey(const ValueKey('kumb-use-automatic')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('kumb-use-automatic')));
+      await tester.pumpAndSettle();
+      preview = tester.widget<ThermalReceiptPreview>(
+          find.byType(ThermalReceiptPreview));
+      expect(preview.receipt.kumbNo, formatKumbNo(0));
+      expect(await db.select(db.counters).get(), isEmpty);
+      expect(await SaleRepository(db).peekNextKumbNo(), formatKumbNo(0));
       await closeTestDb(tester, db);
     });
 
@@ -778,6 +981,37 @@ void main() {
       await closeTestDb(tester, db);
     });
 
+    testWidgets('verify preview heading opens draft editor with title focused',
+        (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+
+      final heading = find.byKey(const ValueKey('style-preview-region-title'));
+      await tester.ensureVisible(heading);
+      await tester.pumpAndSettle();
+      await tester.tap(heading);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Receipt style'), findsOneWidget);
+      final titleTile = find.byKey(const ValueKey('style-section-title'));
+      expect(
+        tester.widget<ExpansionTile>(titleTile).controller!.isExpanded,
+        isTrue,
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('style-title-field')))
+            .focusNode!
+            .hasFocus,
+        isTrue,
+        reason: 'tapping the verify heading must focus the title input',
+      );
+      await closeTestDb(tester, db);
+    });
+
     testWidgets('draft style override is frozen on the sale only',
         (tester) async {
       final db = await _halDb();
@@ -803,10 +1037,13 @@ void main() {
 
       // Back in the verify sheet; the list kept its scroll position, so
       // scroll to the top to bring the receiver/payer fields back.
-      await tester.drag(find.byType(ListView).first, const Offset(0, 2000));
+      await tester.drag(find.byKey(const ValueKey('fast-print-scroll')),
+          const Offset(0, 2000));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).at(2), 'Juma Khamis');
-      await tester.enterText(find.byType(TextField).at(3), 'Amina Juma');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-receiver')), 'Juma Khamis');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-payer')), 'Amina Juma');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Print receipt'));
       await tester.pumpAndSettle();

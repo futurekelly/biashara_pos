@@ -6,6 +6,12 @@ import '../../core/data/receipt_style.dart';
 import '../../core/services/escpos_receipt.dart';
 import '../../l10n/app_localizations.dart';
 
+typedef ThermalTargetTapCallback = void Function(
+  ThermalTapTarget target,
+  int? itemIndex,
+  ReceiptStyleSection section,
+);
+
 /// Thermal-grid live preview of a Halmashauri receipt (28 Dec Commit B).
 ///
 /// Renders the SAME [ThermalLine] list the ESC/POS printer emits
@@ -46,11 +52,18 @@ class ThermalReceiptPreview extends StatelessWidget {
   /// read-only preview.
   final ValueChanged<ReceiptStyleSection>? onSectionTap;
 
+  /// Optional field-level tap handler for the verify-sheet preview.
+  /// When supplied, lines tagged with a [ThermalTapTarget] call this
+  /// instead of [onSectionTap]; the numbers row also exposes three
+  /// tappable value zones (Idadi / Kiwango / Kiasi).
+  final ThermalTargetTapCallback? onTargetTap;
+
   const ThermalReceiptPreview({
     required this.receipt,
     this.paperWidthMm = 80,
     this.preview = false,
     this.onSectionTap,
+    this.onTargetTap,
     super.key,
   });
 
@@ -69,6 +82,85 @@ class ThermalReceiptPreview extends StatelessWidget {
         ReceiptAlign.center => TextAlign.center,
         ReceiptAlign.right => TextAlign.right,
       };
+
+  String _zoneName(ThermalTapTarget target) => switch (target) {
+        ThermalTapTarget.itemQty => 'qty',
+        ThermalTapTarget.itemRate => 'rate',
+        ThermalTapTarget.itemAmount => 'amount',
+        _ => target.name,
+      };
+
+  /// Splits one Number | Kiwango | Kiasi values row into three tap zones
+  /// positioned over the actual value columns (not arbitrary thirds).
+  List<_PreviewZone> _itemZones(String text, int cols, double width) {
+    final tokens = RegExp(r'\S+').allMatches(text).toList();
+    if (tokens.length < 3) {
+      final third = width / 3;
+      return [
+        _PreviewZone(ThermalTapTarget.itemQty, 0, third),
+        _PreviewZone(ThermalTapTarget.itemRate, third, third),
+        _PreviewZone(ThermalTapTarget.itemAmount, third * 2, width - third * 2),
+      ];
+    }
+    final qty = tokens.first;
+    final rate = tokens[1];
+    final amount = tokens.last;
+    final charWidth = width / cols;
+    final qtyEndCol = rate.start > 8
+        ? 8.0
+        : (qty.end + 0.5).clamp(1.0, cols.toDouble()).toDouble();
+    final rateEndCol = ((rate.end + amount.start) / 2)
+        .clamp(qtyEndCol, cols.toDouble())
+        .toDouble();
+    final qtyWidth = qtyEndCol * charWidth;
+    final rateWidth = (rateEndCol - qtyEndCol) * charWidth;
+    return [
+      _PreviewZone(ThermalTapTarget.itemQty, 0, qtyWidth),
+      _PreviewZone(ThermalTapTarget.itemRate, qtyWidth, rateWidth),
+      _PreviewZone(
+        ThermalTapTarget.itemAmount,
+        qtyWidth + rateWidth,
+        width - qtyWidth - rateWidth,
+      ),
+    ];
+  }
+
+  Widget _withItemZones(
+    Widget child,
+    ThermalLine line,
+    int cols,
+    ThermalTargetTapCallback onTargetTap,
+  ) {
+    final itemIndex = line.itemIndex;
+    if (itemIndex == null) return child;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        if (!width.isFinite || width <= 0) return child;
+        final zones = _itemZones(line.text, cols, width);
+        return Stack(
+          children: [
+            child,
+            for (final zone in zones)
+              Positioned(
+                left: zone.left,
+                top: 0,
+                bottom: 0,
+                width: zone.width,
+                child: GestureDetector(
+                  key: ValueKey(
+                    'style-preview-zone-item-$itemIndex-${_zoneName(zone.target)}',
+                  ),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () =>
+                      onTargetTap(zone.target, itemIndex, line.section),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -189,14 +281,28 @@ class ThermalReceiptPreview extends StatelessWidget {
               );
             }
 
+            final hasTarget = onTargetTap != null && line.tapTarget != null;
+            VoidCallback? lineTap;
+            if (hasTarget) {
+              lineTap = () => onTargetTap!(
+                    line.tapTarget!,
+                    line.itemIndex,
+                    line.section,
+                  );
+            } else if (onSectionTap != null) {
+              lineTap = () => onSectionTap!(line.section);
+            }
+            final hitChild = line.tapTarget == ThermalTapTarget.itemValues &&
+                    onTargetTap != null
+                ? _withItemZones(child, line, cols, onTargetTap!)
+                : child;
+
             children.add(
               GestureDetector(
                 key: key,
                 behavior: HitTestBehavior.opaque,
-                onTap: onSectionTap == null
-                    ? null
-                    : () => onSectionTap!(line.section),
-                child: child,
+                onTap: lineTap,
+                child: hitChild,
               ),
             );
           }
@@ -210,6 +316,14 @@ class ThermalReceiptPreview extends StatelessWidget {
       ),
     );
   }
+}
+
+class _PreviewZone {
+  final ThermalTapTarget target;
+  final double left;
+  final double width;
+
+  const _PreviewZone(this.target, this.left, this.width);
 }
 
 /// Preview-only paper width selector: 80 mm / 58 mm.
