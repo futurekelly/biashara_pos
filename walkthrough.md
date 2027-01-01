@@ -3,6 +3,7 @@
 **Date:** 4 December 2026
 **Build state:** v1 candidate · Android-first · offline-only (SQLite/Drift)
 **Primary client use:** Halmashauri-style payment receipts (STAKABADHI YA MALIPO)
+**Current release:** v1.0.6+12 (`4dd686f`) — E1 tap-to-type preview + E1.5 Muonekano text/numeric fields
 **Current verification:** `flutter analyze` 0 issues · `flutter test` 275/275 passing
 
 ---

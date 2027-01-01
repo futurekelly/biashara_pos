@@ -1,6 +1,6 @@
 # Biashara POS — Architecture Map
 
-**Status:** v1.0.5 · schema v8 · Fast Mode + preview/draft editor (tap-to-edit preview; tap-to-type focus + manual Kumb. Na. override; real preview identifiers; thermal-grid preview with font slashed zero; E1.5 text/numeric field at the top of every Muonekano section) · Flutter 3.50.1 / Dart 3.14
+**Status:** v1.0.6 · schema v8 · Fast Mode + preview/draft editor (tap-to-edit preview; tap-to-type focus + manual Kumb. Na. override; real preview identifiers; thermal-grid preview with font slashed zero; E1.5 text/numeric field at the top of every Muonekano section) · Flutter 3.50.1 / Dart 3.14
 **Purpose:** the map every session reads first. Paths are relative to the repo root.
 Update this file when a structural fact changes (new table, new renderer, new gate).
 
