@@ -83,7 +83,26 @@ Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
 final Finder _styleEditorScrollable = find.descendant(
   of: find.byKey(const ValueKey('style-editor-scroll')),
   matching: find.byType(Scrollable),
-);
+).first;
+
+Future<void> _openDraftEditor(WidgetTester tester) async {
+  await _scrollTo(tester, find.text('Receipt appearance'));
+  await tester.tap(find.text('Receipt appearance'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapEditorRegion(WidgetTester tester, String name) async {
+  final region = find.byKey(ValueKey('style-preview-region-$name'));
+  await tester.ensureVisible(region);
+  await tester.pumpAndSettle();
+  await tester.tap(region);
+  await tester.pumpAndSettle();
+}
+
+String _fieldText(WidgetTester tester, String key) => tester
+    .widget<TextField>(find.byKey(ValueKey(key)))
+    .controller!
+    .text;
 
 void main() {
   group('shell gating', () {
@@ -1008,6 +1027,434 @@ void main() {
             .hasFocus,
         isTrue,
         reason: 'tapping the verify heading must focus the title input',
+      );
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('editor text fields update preview live and sync the verify sheet',
+        (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+
+      // Verify sheet -> editor: fill the parties and item name first, then
+      // confirm the editor's controls are bound to those same draft values.
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-name-0')), 'Mahindi Mbichi');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-receiver')), 'Juma Khamis');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-payer')), 'Amina Juma');
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(ThermalReceiptPreview),
+          matching: find.text('Mahindi Mbichi'),
+        ),
+        findsOneWidget,
+      );
+
+      await _openDraftEditor(tester);
+      expect(find.text('Receipt style'), findsOneWidget);
+      final preview = find.byType(ThermalReceiptPreview);
+
+      await _tapEditorRegion(tester, 'businessName');
+      expect(
+          find.byKey(const ValueKey('style-business-name-field')),
+          findsOneWidget);
+      await tester.enterText(
+          find.byKey(const ValueKey('style-business-name-field')),
+          'Biashara Mpya');
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: preview, matching: find.text('BIASHARA MPYA')),
+        findsOneWidget,
+      );
+
+      await _tapEditorRegion(tester, 'title');
+      await tester.enterText(
+          find.byKey(const ValueKey('style-title-field')), 'RISITI MAALUM');
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: preview, matching: find.text('RISITI MAALUM')),
+        findsOneWidget,
+      );
+
+      await _tapEditorRegion(tester, 'itemRows');
+      expect(_fieldText(tester, 'style-item-name-0'), 'Mahindi Mbichi');
+      await tester.enterText(
+          find.byKey(const ValueKey('style-item-name-0')), 'Karanga');
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: preview, matching: find.text('Karanga')),
+        findsOneWidget,
+      );
+
+      await _tapEditorRegion(tester, 'parties');
+      expect(_fieldText(tester, 'style-receiver-field'), 'Juma Khamis');
+      expect(_fieldText(tester, 'style-payer-field'), 'Amina Juma');
+      await tester.enterText(
+          find.byKey(const ValueKey('style-receiver-field')), 'Neema Juma');
+      await tester.enterText(
+          find.byKey(const ValueKey('style-payer-field')), 'Baraka Juma');
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: preview,
+          matching: find.text('Mpokea Fedha: Neema Juma'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: preview, matching: find.text('Mlipaji: Baraka Juma')),
+        findsOneWidget,
+      );
+
+      // Editor -> verify sheet: the same draft controllers now show the
+      // edited text there too.
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Verify and print'), findsOneWidget);
+      expect(_fieldText(tester, 'fast-name-0'), 'Karanga');
+      expect(_fieldText(tester, 'fast-receiver'), 'Neema Juma');
+      expect(_fieldText(tester, 'fast-payer'), 'Baraka Juma');
+      final verifyPreview = find.byType(ThermalReceiptPreview);
+      expect(
+        find.descendant(of: verifyPreview, matching: find.text('BIASHARA MPYA')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+            of: verifyPreview, matching: find.text('RISITI MAALUM')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: verifyPreview, matching: find.text('Karanga')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: verifyPreview,
+          matching: find.text('Mpokea Fedha: Neema Juma'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+            of: verifyPreview, matching: find.text('Mlipaji: Baraka Juma')),
+        findsOneWidget,
+      );
+
+      // Draft semantics unchanged: the business default stays untouched.
+      final business = await db.getBusiness();
+      final businessStyle = ReceiptStyle.decode(business!.receiptStyleJson);
+      expect(businessStyle.businessNameText, isNull);
+      expect(businessStyle.titleText, isNull);
+
+      // Reopening the editor keeps the saved draft style instead of
+      // silently reverting to the business default.
+      await _openDraftEditor(tester);
+      await _tapEditorRegion(tester, 'businessName');
+      expect(_fieldText(tester, 'style-business-name-field'), 'Biashara Mpya');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Verify and print'), findsOneWidget);
+
+      // Print: the edited values are saved on the sale and frozen in style.
+      await tester.tap(find.text('Print receipt'));
+      await tester.pumpAndSettle();
+      final sale = (await SaleRepository(db).todaysSales()).single;
+      expect(sale.receivedBy, 'Neema Juma');
+      expect(sale.paidBy, 'Baraka Juma');
+      final items = await SaleRepository(db).itemsForSale(sale.id);
+      expect(items.single.name, 'Karanga');
+      final frozen = ReceiptStyle.decode(sale.receiptStyleJson);
+      expect(frozen.businessNameText, 'Biashara Mpya');
+      expect(frozen.titleText, 'RISITI MAALUM');
+      final receipt = await buildReceipt(db, sale);
+      expect(receipt.businessName, 'Biashara Mpya');
+      expect(receipt.style.resolvedTitle, 'RISITI MAALUM');
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('editor numeric fields recompute JUMLA live and sync the verify sheet',
+        (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+      await _openDraftEditor(tester);
+
+      final preview = find.byType(ThermalReceiptPreview);
+      await _tapEditorRegion(tester, 'numbers');
+      expect(_fieldText(tester, 'style-qty-0'), '1');
+      expect(_fieldText(tester, 'style-rate-0'), '2000');
+      expect(_fieldText(tester, 'style-amount-0'), '2000');
+
+      // Rate 5,000 -> Kiasi and JUMLA recompute live.
+      await tester.enterText(
+          find.byKey(const ValueKey('style-rate-0')), '5000');
+      await tester.pumpAndSettle();
+      expect(_fieldText(tester, 'style-amount-0'), '5000');
+      expect(tester.widget<ThermalReceiptPreview>(preview).receipt.total.minor,
+          500000);
+      expect(
+        find.descendant(of: preview, matching: find.text('JUMLA: 5,000')),
+        findsOneWidget,
+      );
+
+      // Idadi 3 -> Kiasi 15,000 and JUMLA recompute live.
+      await tester.enterText(
+          find.byKey(const ValueKey('style-qty-0')), '3');
+      await tester.pumpAndSettle();
+      expect(_fieldText(tester, 'style-amount-0'), '15000');
+      expect(tester.widget<ThermalReceiptPreview>(preview).receipt.total.minor,
+          1500000);
+      expect(
+        find.descendant(of: preview, matching: find.text('JUMLA: 15,000')),
+        findsOneWidget,
+      );
+
+      // Kiasi override 12,345 -> JUMLA follows the edited Kiasi.
+      await tester.enterText(
+          find.byKey(const ValueKey('style-amount-0')), '12345');
+      await tester.pumpAndSettle();
+      final edited = tester.widget<ThermalReceiptPreview>(preview).receipt;
+      expect(edited.lines.single.lineTotal.minor, 1234500);
+      expect(edited.total.minor, 1234500);
+      expect(
+        find.descendant(of: preview, matching: find.text('JUMLA: 12,345')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Verify and print'), findsOneWidget);
+      expect(_fieldText(tester, 'fast-qty-0'), '3');
+      expect(_fieldText(tester, 'fast-price-0'), '5000');
+      expect(_fieldText(tester, 'fast-amount-0'), '12345');
+      expect(
+        find.descendant(
+          of: find.byType(ThermalReceiptPreview),
+          matching: find.text('JUMLA: 12,345'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-receiver')), 'Juma Khamis');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-payer')), 'Amina Juma');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Print receipt'));
+      await tester.pumpAndSettle();
+
+      final sale = (await SaleRepository(db).todaysSales()).single;
+      expect(sale.subtotalMinor, 1234500);
+      expect(sale.totalMinor, 1234500);
+      final item = (await SaleRepository(db).itemsForSale(sale.id)).single;
+      expect(item.qty, 3);
+      expect(item.unitPriceMinor, 500000);
+      expect(item.lineTotalMinor, 1234500);
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets(
+        'editor Kumb. Na. field blocks used suffixes and saves a confirmed manual value',
+        (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      final product = (await ProductRepository(db).getById(pid))!;
+      final repo = SaleRepository(db);
+
+      Future<Sale> seedSale() {
+        final totals = Pricing.totals(
+          subtotal: Money(product.priceMinor),
+          discountEnabled: false,
+          discountType: 'percent',
+          discountValue: 0,
+          taxRatePercent: 0,
+          taxInclusive: false,
+        );
+        return repo.recordSale(
+          customerId: null,
+          lines: [
+            SaleLineInput(
+              productId: pid,
+              name: product.name,
+              qty: 1,
+              unitPriceMinor: product.priceMinor,
+            ),
+          ],
+          totals: totals,
+          discountType: 'percent',
+          discountValue: 0,
+          taxRatePercent: 0,
+          paymentMethod: 'cash',
+          tendered: totals.total,
+          receivedBy: 'Seed',
+          paidBy: 'Seed',
+        );
+      }
+
+      // Suffix 0 is issued then voided; suffix 1 is issued. Next auto = 2.
+      final voided = await seedSale();
+      await repo.voidSale(voided.id, 'test');
+      final issued = await seedSale();
+      expect(voided.kumbNo, formatKumbNo(0));
+      expect(issued.kumbNo, formatKumbNo(1));
+      expect(await repo.peekNextKumbNo(), formatKumbNo(2));
+
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-receiver')), 'Juma Khamis');
+      await tester.enterText(
+          find.byKey(const ValueKey('fast-payer')), 'Amina Juma');
+      await tester.pumpAndSettle();
+
+      await _openDraftEditor(tester);
+      await _tapEditorRegion(tester, 'reference');
+      final kumbField = find.byKey(const ValueKey('style-kumb-suffix-field'));
+      expect(kumbField, findsOneWidget);
+      final kumbWidget = tester.widget<TextField>(kumbField);
+      expect(
+        kumbWidget.readOnly,
+        isTrue,
+        reason: 'Kumb. Na. has no free-text bypass; only the guarded dialog edits it',
+      );
+      expect(kumbWidget.controller!.text, '2');
+      // Typing straight into the read-only field does nothing.
+      await tester.enterText(kumbField, '7');
+      await tester.pumpAndSettle();
+      expect(kumbWidget.controller!.text, '2');
+      expect(find.text('Edit Kumb. Na.'), findsNothing);
+
+      await tester.ensureVisible(kumbField);
+      await tester.pumpAndSettle();
+      await tester.tap(kumbField);
+      await tester.pumpAndSettle();
+      expect(find.text('Edit Kumb. Na.'), findsOneWidget);
+      expect(find.text(kumbNoPrefix), findsOneWidget);
+      final suffixField = find.byKey(const ValueKey('kumb-suffix-field'));
+
+      // Voided suffix 0 is rejected (unused across issued + voided).
+      await tester.enterText(suffixField, '0');
+      await tester.tap(find.byKey(const ValueKey('kumb-suffix-continue')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'This Kumb. Na. number is already used. Enter a different number.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Use this Kumb. Na. manually?'), findsNothing);
+
+      // Issued suffix 1 is rejected too.
+      await tester.enterText(suffixField, '1');
+      await tester.tap(find.byKey(const ValueKey('kumb-suffix-continue')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'This Kumb. Na. number is already used. Enter a different number.',
+        ),
+        findsOneWidget,
+      );
+
+      // Free suffix 5 requires confirmation, then updates the preview.
+      await tester.enterText(suffixField, '5');
+      await tester.tap(find.byKey(const ValueKey('kumb-suffix-continue')));
+      await tester.pumpAndSettle();
+      expect(find.text('Use this Kumb. Na. manually?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('kumb-manual-confirm')));
+      await tester.pumpAndSettle();
+
+      expect(kumbWidget.controller!.text, '5');
+      final editorPreview =
+          tester.widget<ThermalReceiptPreview>(find.byType(ThermalReceiptPreview));
+      expect(editorPreview.receipt.kumbNo, formatKumbNo(5));
+      expect(
+        editorPreview.receipt.qrPayload,
+        startsWith('KUMB:${formatKumbNo(5)}|'),
+      );
+      expect(find.text('Kumb. Na. ${formatKumbNo(5)}'), findsWidgets);
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Verify and print'), findsOneWidget);
+      final verifyPreview =
+          tester.widget<ThermalReceiptPreview>(find.byType(ThermalReceiptPreview));
+      expect(verifyPreview.receipt.kumbNo, formatKumbNo(5));
+      expect(
+        verifyPreview.receipt.qrPayload,
+        startsWith('KUMB:${formatKumbNo(5)}|'),
+      );
+
+      await tester.tap(find.text('Print receipt'));
+      await tester.pumpAndSettle();
+      final saved = (await repo.todaysSales())
+          .firstWhere((s) => s.kumbNo == formatKumbNo(5));
+      final receipt = await buildReceipt(db, saved);
+      expect(receipt.qrPayload, startsWith('KUMB:${formatKumbNo(5)}|'));
+      // Manual 5 > counter 2 -> the counter advances past it in recordSale.
+      expect(await repo.peekNextKumbNo(), formatKumbNo(6));
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('editor JUMLA words override updates preview and verify sheet',
+        (tester) async {
+      final db = await _halDb();
+      final pid =
+          await insertTestProduct(db, name: 'Mahindi', priceMinor: 200000);
+      await _pumpHal(tester, db);
+      await _openFastPrint(tester, db, pid);
+      await _openDraftEditor(tester);
+
+      final preview = find.byType(ThermalReceiptPreview);
+      await _tapEditorRegion(tester, 'total');
+      final amountWords = find.text('Amount in words');
+      await tester.scrollUntilVisible(
+        amountWords,
+        200,
+        scrollable: _styleEditorScrollable,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(amountWords);
+      await tester.pumpAndSettle();
+      final wordsField = find.byKey(const ValueKey('style-words-field'));
+      await tester.scrollUntilVisible(
+        wordsField,
+        200,
+        scrollable: _styleEditorScrollable,
+      );
+      await tester.pumpAndSettle();
+      expect(wordsField, findsOneWidget);
+      await tester.enterText(wordsField, 'ELFU MBILI');
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: preview, matching: find.textContaining('ELFU MBILI')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Verify and print'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ThermalReceiptPreview),
+          matching: find.textContaining('ELFU MBILI'),
+        ),
+        findsOneWidget,
+      );
+      // Draft: the business default style stays untouched.
+      final business = await db.getBusiness();
+      expect(
+        ReceiptStyle.decode(business!.receiptStyleJson).wordsOverride,
+        isNull,
       );
       await closeTestDb(tester, db);
     });

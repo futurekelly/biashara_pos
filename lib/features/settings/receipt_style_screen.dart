@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart' as drift;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,8 +10,107 @@ import '../../core/data/receipt_style.dart';
 import '../../core/providers/providers.dart';
 import '../../core/utils/money.dart';
 import '../../l10n/app_localizations.dart';
+import '../halmashauri/kumb_suffix_dialog.dart' show showKumbSuffixDialog;
 import '../receipts/thermal_receipt_preview.dart'
     show PreviewPaperWidthToggle, ThermalReceiptPreview;
+
+/// One editable receipt line shared between the verify sheet and the draft
+/// style editor. The controllers are owned by [FastPrintScreen]; the editor
+/// binds to the same instances so both surfaces read and write one draft.
+class ReceiptDraftLine {
+  final int? productId;
+  final TextEditingController nameCtrl;
+  final TextEditingController priceCtrl;
+  final TextEditingController qtyCtrl;
+  final TextEditingController amountCtrl;
+  final FocusNode nameFocus = FocusNode();
+  final FocusNode priceFocus = FocusNode();
+  final FocusNode qtyFocus = FocusNode();
+  final FocusNode amountFocus = FocusNode();
+  final GlobalKey priceAnchor = GlobalKey();
+  final GlobalKey qtyAnchor = GlobalKey();
+  final GlobalKey amountAnchor = GlobalKey();
+  int qty;
+  bool amountOverridden;
+
+  ReceiptDraftLine({
+    this.productId,
+    required String name,
+    required int priceMinor,
+    required int amountMinor,
+  })  : nameCtrl = TextEditingController(text: name),
+        priceCtrl = TextEditingController(text: '${priceMinor ~/ 100}'),
+        qtyCtrl = TextEditingController(text: '1'),
+        amountCtrl = TextEditingController(text: '${amountMinor ~/ 100}'),
+        qty = 1,
+        amountOverridden = false;
+
+  String get name => nameCtrl.text.trim();
+
+  int get priceMinor => (int.tryParse(priceCtrl.text.trim()) ?? 0) * 100;
+  int get amountMinor => (int.tryParse(amountCtrl.text.trim()) ?? 0) * 100;
+
+  void syncComputed() {
+    if (amountOverridden) return;
+    amountCtrl.text = '${(priceMinor * qty) ~/ 100}';
+  }
+
+  void setQty(int next) {
+    final clamped = next < 1 ? 1 : next;
+    qty = clamped;
+    qtyCtrl.text = '$clamped';
+    qtyCtrl.selection = TextSelection.collapsed(offset: qtyCtrl.text.length);
+    syncComputed();
+  }
+
+  void setQtyFromText(String raw) {
+    final parsed = int.tryParse(raw.trim());
+    if (parsed == null || parsed < 1) return;
+    qty = parsed;
+    syncComputed();
+  }
+
+  void normalizeQtyText() {
+    if (qtyCtrl.text.trim() != '$qty') {
+      qtyCtrl.text = '$qty';
+      qtyCtrl.selection = TextSelection.collapsed(offset: qtyCtrl.text.length);
+    }
+  }
+
+  void dispose() {
+    nameCtrl.dispose();
+    priceCtrl.dispose();
+    qtyCtrl.dispose();
+    amountCtrl.dispose();
+    nameFocus.dispose();
+    priceFocus.dispose();
+    qtyFocus.dispose();
+    amountFocus.dispose();
+  }
+}
+
+/// The verify sheet's live draft values exposed to the style editor while
+/// the draft editor is open. The editor mutates these same controllers; the
+/// verify sheet snapshots and restores them on cancel/back.
+class ReceiptDraftBinding {
+  final List<ReceiptDraftLine> lines;
+  final TextEditingController receiverCtrl;
+  final TextEditingController payerCtrl;
+  final String automaticKumbNo;
+  final int? manualKumbSuffix;
+  final Future<bool> Function(int suffix) isKumbSuffixUsed;
+  final ValueChanged<int?> onManualKumbSuffixChanged;
+
+  const ReceiptDraftBinding({
+    required this.lines,
+    required this.receiverCtrl,
+    required this.payerCtrl,
+    required this.automaticKumbNo,
+    required this.manualKumbSuffix,
+    required this.isKumbSuffixUsed,
+    required this.onManualKumbSuffixChanged,
+  });
+}
 
 /// Returned by the editor so the caller can offer Undo and, in draft mode,
 /// receive the edited style.
@@ -41,15 +141,25 @@ class ReceiptStyleScreen extends ConsumerStatefulWidget {
   final Receipt Function(ReceiptStyle style)? previewBuilder;
   final bool draftMode;
 
+  /// Draft mode: the style already edited in this verify-sheet session.
+  /// Null starts from the business default style.
+  final ReceiptStyle? initialStyle;
+
   /// Section to expand and scroll to right after the first frame. The
   /// verify sheet passes the preview region the user tapped.
   final ReceiptStyleSection? initialSection;
+
+  /// Live verify-sheet draft values for the draft editor opened from the
+  /// verify sheet. Null in Settings default and per-sale modes.
+  final ReceiptDraftBinding? draftBinding;
 
   const ReceiptStyleScreen({
     this.saleId,
     this.previewBuilder,
     this.draftMode = false,
+    this.initialStyle,
     this.initialSection,
+    this.draftBinding,
     super.key,
   });
 
@@ -87,9 +197,17 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
 
   // Controllers live in the State: creating them in build() resets the
   // cursor on every keystroke.
+  final _businessNameCtrl = TextEditingController();
   final _titleCtrl = TextEditingController();
   final _titleFocus = FocusNode();
   final _wordsCtrl = TextEditingController();
+  final _kumbSuffixCtrl = TextEditingController();
+  int? _manualKumbSuffix;
+
+  /// Shared draft controllers this editor is listening to. Any edit — from
+  /// this editor's fields, a programmatic recompute (qty/rate -> kiasi) or
+  /// the verify sheet underneath — must rebuild the live preview.
+  final _boundControllers = <TextEditingController>[];
 
   bool get _isSale => widget.saleId != null;
   bool get _isDraft => widget.draftMode;
@@ -99,11 +217,17 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
   void initState() {
     super.initState();
     final business = ref.read(currentBusinessProvider);
-    _original = ReceiptStyle.decode(business?.receiptStyleJson);
+    _original = widget.draftMode && widget.initialStyle != null
+        ? widget.initialStyle!
+        : ReceiptStyle.decode(business?.receiptStyleJson);
     _draft = _original;
     _previewWidth = (business?.paperWidth ?? 80) <= 58 ? 58 : 80;
+    _businessNameCtrl.text = _draft.businessNameText ?? business?.name ?? '';
     _titleCtrl.text = _draft.titleText ?? '';
     _wordsCtrl.text = _draft.wordsOverride ?? '';
+    _manualKumbSuffix = widget.draftBinding?.manualKumbSuffix;
+    _kumbSuffixCtrl.text = _kumbSuffixText();
+    _bindDraftControllers();
     if (_isSale) _loadSaleStyle();
     final initial = widget.initialSection;
     if (initial != null) {
@@ -113,16 +237,53 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     }
   }
 
+  void _onDraftControllerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _bindDraftControllers() {
+    final binding = widget.draftBinding;
+    if (binding == null) return;
+    final controllers = <TextEditingController>[
+      binding.receiverCtrl,
+      binding.payerCtrl,
+      for (final line in binding.lines) ...[
+        line.nameCtrl,
+        line.priceCtrl,
+        line.qtyCtrl,
+        line.amountCtrl,
+      ],
+    ];
+    for (final controller in controllers) {
+      controller.addListener(_onDraftControllerChanged);
+      _boundControllers.add(controller);
+    }
+  }
+
   @override
   void dispose() {
+    for (final controller in _boundControllers) {
+      controller.removeListener(_onDraftControllerChanged);
+    }
     for (final controller in _sectionControllers.values) {
       controller.dispose();
     }
+    _businessNameCtrl.dispose();
     _titleCtrl.dispose();
     _titleFocus.dispose();
     _wordsCtrl.dispose();
+    _kumbSuffixCtrl.dispose();
     super.dispose();
   }
+
+  int? get _automaticSuffix {
+    final kumbNo = widget.draftBinding?.automaticKumbNo ?? '';
+    if (!kumbNo.startsWith(kumbNoPrefix)) return null;
+    return int.tryParse(kumbNo.substring(kumbNoPrefix.length));
+  }
+
+  String _kumbSuffixText() =>
+      '${_manualKumbSuffix ?? _automaticSuffix ?? ''}';
 
   GlobalKey _anchorFor(ReceiptStyleSection section) =>
       _sectionKeys.putIfAbsent(section, GlobalKey.new);
@@ -169,6 +330,8 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     setState(() {
       _original = ReceiptStyle.decode(sale.receiptStyleJson);
       _draft = _original;
+      _businessNameCtrl.text =
+          _draft.businessNameText ?? receipt.businessName;
       _titleCtrl.text = _draft.titleText ?? '';
       _wordsCtrl.text = _draft.wordsOverride ?? '';
       _saleReceipt = receipt;
@@ -176,6 +339,26 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
   }
 
   void _update(ReceiptStyle next) => setState(() => _draft = next);
+
+  Future<void> _editKumbSuffix() async {
+    final binding = widget.draftBinding;
+    if (binding == null) return;
+    final l10n = AppLocalizations.of(context)!;
+    final result = await showKumbSuffixDialog(
+      context: context,
+      l10n: l10n,
+      automaticKumbNo: binding.automaticKumbNo,
+      manualSuffix: _manualKumbSuffix,
+      isUsed: binding.isKumbSuffixUsed,
+    );
+    if (!mounted || result == null) return;
+    final next = result < 0 ? null : result;
+    binding.onManualKumbSuffixChanged(next);
+    setState(() {
+      _manualKumbSuffix = next;
+      _kumbSuffixCtrl.text = _kumbSuffixText();
+    });
+  }
 
   Future<void> _save() async {
     setState(() => _saving = true);
@@ -257,10 +440,13 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
     // Per-sale tune: the ACTUAL saved sale (its real Kumb. Na., Na.,
     // items, parties and date) with the draft style applied on top.
     final saleReceipt = _saleReceipt;
-    if (_isSale && saleReceipt != null) {
-      return saleReceipt.copyWith(style: _draft);
-    }
     final business = ref.read(currentBusinessProvider);
+    if (_isSale && saleReceipt != null) {
+      return saleReceipt.copyWith(
+        style: _draft,
+        businessName: _draft.resolvedBusinessName(saleReceipt.businessName),
+      );
+    }
     final name = business?.name.isNotEmpty == true
         ? business!.name
         : l10n.businessNameHint;
@@ -269,7 +455,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
       receiptNo: '20261213-0001',
       status: 'paid',
       date: DateTime.now(),
-      businessName: name,
+      businessName: _draft.resolvedBusinessName(name),
       businessAddress: business?.address,
       businessPhone: business?.phone,
       businessEmail: business?.email,
@@ -380,6 +566,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
                       l10n.styleSectionBusinessName,
                       _draft.businessName,
                       (v) => _update(_draft.copyWith(businessName: v)),
+                      leading: [_businessNameField(l10n)],
                     ),
                   ),
                   _tile(
@@ -399,6 +586,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
                       l10n.styleSectionReference,
                       _draft.reference,
                       (v) => _update(_draft.copyWith(reference: v)),
+                      leading: _kumbSuffixFields(l10n),
                     ),
                   ),
                   _tile(
@@ -440,6 +628,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
                       l10n.styleSectionItemRows,
                       _draft.itemRows,
                       (v) => _update(_draft.copyWith(itemRows: v)),
+                      leading: _itemNameFields(l10n),
                     ),
                   ),
                   _tile(
@@ -459,6 +648,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
                       l10n.styleSectionParties,
                       _draft.parties,
                       (v) => _update(_draft.copyWith(parties: v)),
+                      leading: _partyFields(l10n),
                     ),
                   ),
                   _tile(
@@ -607,12 +797,183 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
         ),
       );
 
+  Widget _businessNameField(AppLocalizations l10n) => TextField(
+        key: const ValueKey('style-business-name-field'),
+        controller: _businessNameCtrl,
+        decoration: InputDecoration(
+          labelText: l10n.businessNameLabel,
+          hintText: ref.read(currentBusinessProvider)?.name,
+        ),
+        textCapitalization: TextCapitalization.words,
+        onChanged: (v) {
+          final text = v.trim();
+          _update(text.isEmpty
+              ? _draft.copyWith(clearBusinessNameText: true)
+              : _draft.copyWith(businessNameText: text));
+        },
+      );
+
+  List<Widget> _kumbSuffixFields(AppLocalizations l10n) {
+    final binding = widget.draftBinding;
+    if (binding == null) return const [];
+    return [
+      TextField(
+        key: const ValueKey('style-kumb-suffix-field'),
+        controller: _kumbSuffixCtrl,
+        readOnly: true,
+        onTap: _editKumbSuffix,
+        decoration: InputDecoration(
+          labelText: l10n.kumbSuffixLabel,
+          helperText: l10n.kumbAutomaticNext(binding.automaticKumbNo),
+          helperMaxLines: 2,
+          suffixIcon: const Icon(Icons.edit_outlined),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _itemNameFields(AppLocalizations l10n) {
+    final lines = widget.draftBinding?.lines;
+    if (lines == null || lines.isEmpty) return const [];
+    return [
+      for (var i = 0; i < lines.length; i++) ...[
+        TextField(
+          key: ValueKey('style-item-name-$i'),
+          controller: lines[i].nameCtrl,
+          decoration: InputDecoration(
+            labelText: lines.length > 1
+                ? '${l10n.productLabel} ${i + 1}'
+                : l10n.productLabel,
+          ),
+          textCapitalization: TextCapitalization.sentences,
+          onChanged: (_) => setState(() {}),
+        ),
+        if (i < lines.length - 1) const SizedBox(height: 8),
+      ],
+    ];
+  }
+
+  List<Widget> _numberFields(AppLocalizations l10n) {
+    final lines = widget.draftBinding?.lines;
+    if (lines == null || lines.isEmpty) return const [];
+    return [
+      for (var i = 0; i < lines.length; i++) ...[
+        if (lines.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+              '${l10n.productLabel} ${i + 1}',
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+          ),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: ValueKey('style-qty-$i'),
+                controller: lines[i].qtyCtrl,
+                focusNode: lines[i].qtyFocus,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(
+                  labelText: l10n.fastQty,
+                  isDense: true,
+                ),
+                onChanged: (v) =>
+                    setState(() => lines[i].setQtyFromText(v)),
+                onEditingComplete: lines[i].normalizeQtyText,
+                onTapOutside: (_) {
+                  lines[i].normalizeQtyText();
+                  setState(() {});
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 2,
+              child: TextField(
+                key: ValueKey('style-rate-$i'),
+                controller: lines[i].priceCtrl,
+                focusNode: lines[i].priceFocus,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(
+                  labelText: l10n.fastPrice,
+                  prefixText: 'TSh ',
+                  isDense: true,
+                ),
+                onChanged: (_) {
+                  lines[i].syncComputed();
+                  setState(() {});
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: ValueKey('style-amount-$i'),
+          controller: lines[i].amountCtrl,
+          focusNode: lines[i].amountFocus,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(
+            labelText: l10n.fastAmount,
+            prefixText: 'TSh ',
+            helperText: lines[i].amountOverridden
+                ? l10n.fastOverrideAmount
+                : l10n.fastAmount,
+          ),
+          onChanged: (_) => setState(() => lines[i].amountOverridden = true),
+        ),
+        if (lines[i].amountOverridden)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => setState(() {
+                lines[i].amountOverridden = false;
+                lines[i].syncComputed();
+              }),
+              child: Text(l10n.exactAmount),
+            ),
+          ),
+        if (i < lines.length - 1) const Divider(height: 20),
+      ],
+    ];
+  }
+
+  List<Widget> _partyFields(AppLocalizations l10n) {
+    final binding = widget.draftBinding;
+    if (binding == null) return const [];
+    return [
+      TextField(
+        key: const ValueKey('style-receiver-field'),
+        controller: binding.receiverCtrl,
+        decoration: InputDecoration(labelText: l10n.fastReceiver),
+        textCapitalization: TextCapitalization.words,
+        onChanged: (_) => setState(() {}),
+      ),
+      const SizedBox(height: 8),
+      TextField(
+        key: const ValueKey('style-payer-field'),
+        controller: binding.payerCtrl,
+        decoration: InputDecoration(
+          labelText: l10n.fastPayer,
+          hintText: l10n.partyHint,
+        ),
+        textCapitalization: TextCapitalization.words,
+        onChanged: (_) => setState(() {}),
+      ),
+    ];
+  }
+
   Widget _sectionTile(
     ReceiptStyleSection section,
     String label,
     SectionStyle value,
-    ValueChanged<SectionStyle> onChanged,
-  ) {
+    ValueChanged<SectionStyle> onChanged, {
+    List<Widget> leading = const [],
+  }) {
     final l10n = AppLocalizations.of(context)!;
     return Card(
       child: ExpansionTile(
@@ -622,6 +983,10 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (leading.isNotEmpty) ...[
+            ...leading,
+            const SizedBox(height: 12),
+          ],
           _fontPicker(l10n, value, onChanged),
           const SizedBox(height: 8),
           _sizePicker(l10n, value, onChanged),
@@ -683,6 +1048,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
 
   Widget _numbersTile(ReceiptStyleSection section, AppLocalizations l10n) {
     final s = _draft.numbers;
+    final fields = _numberFields(l10n);
     return Card(
       child: ExpansionTile(
         key: ValueKey('style-section-${section.name}'),
@@ -691,6 +1057,10 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (fields.isNotEmpty) ...[
+            ...fields,
+            const SizedBox(height: 12),
+          ],
           _fontPicker(l10n, s, (v) => _update(_draft.copyWith(numbers: v))),
           const SizedBox(height: 8),
           _sizePicker(l10n, s, (v) => _update(_draft.copyWith(numbers: v))),
@@ -773,6 +1143,7 @@ class _ReceiptStyleScreenState extends ConsumerState<ReceiptStyleScreen> {
             ),
             if (_perReceipt) ...[
               TextField(
+                key: const ValueKey('style-words-field'),
                 controller: _wordsCtrl,
                 decoration: InputDecoration(
                   labelText: l10n.styleWordsCustom,

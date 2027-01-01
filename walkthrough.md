@@ -3,7 +3,7 @@
 **Date:** 4 December 2026
 **Build state:** v1 candidate · Android-first · offline-only (SQLite/Drift)
 **Primary client use:** Halmashauri-style payment receipts (STAKABADHI YA MALIPO)
-**Current verification:** `flutter analyze` 0 issues · `flutter test` 268/268 passing
+**Current verification:** `flutter analyze` 0 issues · `flutter test` 275/275 passing
 
 ---
 
@@ -617,6 +617,58 @@ Second device pass on the thermal-grid preview found two remaining defects:
 - **Verification:** `flutter analyze` 0 issues, `flutter test` 268/268.
 - **Schema:** unchanged at v8.
 
+### 2.18 Commit E1.5 - text/numeric field in every Muonekano section (31 December 2026)
+
+- **Draft editor fields at the top of each relevant section:** the style
+  editor opened from the verify sheet now binds its leading fields to the
+  same draft controllers as the verify sheet, so editing either side updates
+  the other and the preview live.
+- **Fields covered:** Jina la biashara (`businessNameText`, receipt-style
+  override), Kichwa (`titleText`, kept), Kumb. Na. suffix (read-only field
+  opening the shared guarded dialog), Bidhaa/Maelezo item names,
+  Kiwango/Idadi/Kiasi numeric fields (JUMLA recomputes), Mpokea
+  Fedha/Mlipaji names, and the existing JUMLA amount-in-words override (kept
+  visible when words are on). Separator, divider and QR get no fake
+  placeholder field; Na., Tarehe, receipt serial and QR stay automatic and
+  non-typeable.
+- **Kumb. Na. same guarded flow as E1:** the suffix dialog moved to
+  `lib/features/halmashauri/kumb_suffix_dialog.dart` (`showKumbSuffixDialog`)
+  so both the verify preview and the draft editor open one dialog. Fixed
+  prefix; suffix must be unused across issued and voided sales; manual values
+  confirm first; `recordSale` still advances the counter past a higher manual
+  suffix inside its transaction; the final value is stored and used by QR.
+  No free-text bypass: the editor field is read-only and opens the dialog.
+- **Business-name text override:** `ReceiptStyle.businessNameText` (optional,
+  in `receiptStyleJson`, schema stays v8) resolves through
+  `ReceiptStyle.resolvedBusinessName` and `buildReceipt`; frozen on the sale
+  like `titleText`/`wordsOverride`. `Receipt.copyWith` accepts a
+  `businessName` override for the per-sale preview. Verify-sheet item names
+  are editable too (`fast-name-$i`) and share the line's controller.
+- **Draft semantics unchanged:** draft editor Save still applies to this
+  receipt only unless the this-and-future option is on; cancel/back restores
+  the verify-sheet snapshot (lines, parties, manual suffix). Reopening the
+  draft editor now starts from the current `_draftStyle` (`initialStyle`) so
+  earlier section edits are not reverted to the business default. Saved
+  receipts keep sale data frozen: sale-only fields appear only when a
+  verify-sheet draft is bound (`draftBinding`), and Na./Tarehe/serial/QR
+  remain automatic.
+- **EN/SW labels:** no new ARB keys were needed; every new field reuses the
+  existing localized labels (`businessNameLabel`, `kumbSuffixLabel`,
+  `productLabel`, `fastQty`, `fastPrice`, `fastAmount`, `fastReceiver`,
+  `fastPayer`, `styleWordsCustom`), so English and Kiswahili stay in sync.
+- **Tests (+7 total in this commit):** `fast_mode_test.dart` +4 (editor text
+  fields update preview live and sync the verify sheet; editor numeric
+  fields recompute JUMLA and sync; editor Kumb. field blocks used/voided
+  suffixes, confirms manual values and advances the counter; JUMLA words
+  override updates preview and verify sheet); `receipt_style_editor_test.dart`
+  +1 (settings editor business-name field persists, sale-only fields absent
+  without draft binding, separator/divider/QR have no fake field);
+  `receipt_style_test.dart` +1 (`businessNameText` JSON round-trip, fallback
+  and clear); `receipt_style_freeze_test.dart` +1 (business-name override
+  stays frozen on a historical sale). Suite: 275.
+- **Verification:** `flutter analyze` 0 issues, `flutter test` 275/275.
+- **Schema:** unchanged at v8.
+
 ---
 
 ## 3. Decisions locked in
@@ -772,7 +824,7 @@ emulator install, clear the app data:
 - [x] Source backup created
 - [x] Baseline analyze/tests green
 - [x] Feature A — welcome guide, progress, Skip, EN/SW, PIN optional
-- [x] Automated tests green (268/268)
+- [x] Automated tests green (275/275)
 - [x] Emulator smoke check of the update
 - [ ] Full manual walkthrough of all five pages / dark mode / back behavior
 - [x] Feature C — celebration
@@ -787,3 +839,4 @@ emulator install, clear the app data:
 - [x] Clean ZIP export (biashara-pos-v1-2026-12-04.zip)
 - [x] 27 Dec item 1 -- tap-to-edit preview (sticky preview, tappable regions, receipt-order sections)
 - [x] 30 Dec -- tap-to-type preview + emergency Kumb. Na. override (rule amended)
+- [x] 31 Dec -- Commit E1.5: text/numeric field at the top of every Muonekano section

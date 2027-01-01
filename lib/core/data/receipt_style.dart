@@ -243,6 +243,10 @@ class ReceiptStyle {
 
   final SectionStyle businessName;
 
+  /// The business-name text printed on this receipt. `null` keeps the
+  /// business profile name, so existing receipts and defaults are unchanged.
+  final String? businessNameText;
+
   /// The title text. `null` prints the shipped `STAKABADHI YA MALIPO`.
   final String? titleText;
   final SectionStyle title;
@@ -285,6 +289,7 @@ class ReceiptStyle {
     this.version = currentVersion,
     this.businessName =
         const SectionStyle(bold: true, align: ReceiptAlign.center),
+    this.businessNameText,
     this.titleText,
     this.title = const SectionStyle(bold: true, align: ReceiptAlign.center),
     this.reference = const SectionStyle(),
@@ -318,9 +323,17 @@ class ReceiptStyle {
           ? 'STAKABADHI YA MALIPO'
           : titleText!.trim();
 
+  /// The printed business name, honouring the receipt-specific override.
+  String resolvedBusinessName(String fallback) =>
+      (businessNameText == null || businessNameText!.trim().isEmpty)
+          ? fallback
+          : businessNameText!.trim();
+
   ReceiptStyle copyWith({
     int? version,
     SectionStyle? businessName,
+    String? businessNameText,
+    bool clearBusinessNameText = false,
     String? titleText,
     bool clearTitleText = false,
     SectionStyle? title,
@@ -348,6 +361,9 @@ class ReceiptStyle {
       ReceiptStyle(
         version: version ?? this.version,
         businessName: businessName ?? this.businessName,
+        businessNameText: clearBusinessNameText
+            ? null
+            : (businessNameText ?? this.businessNameText),
         titleText: clearTitleText ? null : (titleText ?? this.titleText),
         title: title ?? this.title,
         reference: reference ?? this.reference,
@@ -375,6 +391,7 @@ class ReceiptStyle {
   Map<String, Object?> toJson() => {
         'version': version,
         'businessName': businessName.toJson(),
+        'businessNameText': businessNameText,
         'titleText': titleText,
         'title': title.toJson(),
         'reference': reference.toJson(),
@@ -417,6 +434,9 @@ class ReceiptStyle {
     return base.copyWith(
       version: json['version'] is int ? json['version']! as int : currentVersion,
       businessName: section('businessName', base.businessName),
+      businessNameText: json['businessNameText'] is String
+          ? json['businessNameText'] as String
+          : null,
       titleText: json['titleText'] is String ? json['titleText'] as String : null,
       title: section('title', base.title),
       reference: section('reference', base.reference),
@@ -477,6 +497,7 @@ class ReceiptStyle {
       other is ReceiptStyle &&
       other.version == version &&
       other.businessName == businessName &&
+      other.businessNameText == businessNameText &&
       other.titleText == titleText &&
       other.title == title &&
       other.reference == reference &&
@@ -503,6 +524,7 @@ class ReceiptStyle {
   int get hashCode => Object.hashAll([
         version,
         businessName,
+        businessNameText,
         titleText,
         title,
         reference,

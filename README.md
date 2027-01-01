@@ -7,7 +7,7 @@ English + Kiswahili, TSh currency.
 The client's primary workflow is **Halmashauri payment receipts**
 (`STAKABADHI YA MALIPO`), with a regular retail sale flow available alongside it.
 
-**Status: v1.0.5** · `flutter analyze` 0 issues · Fast Mode + preview/draft editor · `flutter test` 268/268 passing
+**Status: v1.0.5** · `flutter analyze` 0 issues · Fast Mode + preview/draft editor · `flutter test` 275/275 passing
 
 ---
 
@@ -26,9 +26,15 @@ The client's primary workflow is **Halmashauri payment receipts**
   lines at 80/58 mm, real next `Kumb. Na.` and `Na.`, greyed QR) that jumps
   to the tapped line; tap-to-type focuses the matching bidhaa/party/heading
   input, and tapping `Kumb. Na.` opens an emergency manual suffix dialog
-  (automatic numbering remains the default). Edit the business default from
-  Settings, or one sale from the receipt screen. Defaults reproduce the
-  original look exactly.
+  (automatic numbering remains the default). In the draft editor opened from
+  the verify sheet, every Muonekano section with a text/numeric value gets a
+  live field at its top bound to the same draft data: business name, title,
+  Kumb. Na. suffix (same guarded dialog, no free-text bypass), item name,
+  qty/rate/amount (JUMLA recomputes), receiver/payer and amount-in-words
+  override; separator/divider/QR get no fake field and Na./Tarehe/serial/QR
+  stay automatic and non-typeable. Edit the business default from Settings,
+  or one sale from the receipt screen. Defaults reproduce the original look
+  exactly.
 - **Thermal printing** — Bluetooth Classic (SPP) via `pos_universal_printer`,
   ESC/POS, 58 mm and 80 mm (80 mm default). Test print, reprint, honest
   connection errors. No fake success.
@@ -142,7 +148,7 @@ lib/
   l10n/          ARB sources + generated delegates
 packages/
   pos_universal_printer_android/   local Android printer plugin fork
-test/                             268 tests
+test/                             275 tests
 tool/generate_bpos_icons.ps1      launcher icon generator
 ```
 

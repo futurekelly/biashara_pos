@@ -18,235 +18,42 @@ import '../../l10n/app_localizations.dart';
 import '../receipts/thermal_receipt_preview.dart'
     show PreviewPaperWidthToggle, ThermalReceiptPreview;
 import '../settings/receipt_style_screen.dart'
-    show ReceiptStyleEditResult, ReceiptStyleScreen;
+    show ReceiptDraftBinding,
+        ReceiptDraftLine,
+        ReceiptStyleEditResult,
+        ReceiptStyleScreen;
+import 'kumb_suffix_dialog.dart' show showKumbSuffixDialog;
 
-/// One editable line in the verify sheet.
-class _FastLine {
-  final Product? product;
-  final TextEditingController priceCtrl;
-  final TextEditingController qtyCtrl;
-  final TextEditingController amountCtrl;
-  final FocusNode priceFocus = FocusNode();
-  final FocusNode qtyFocus = FocusNode();
-  final FocusNode amountFocus = FocusNode();
-  final GlobalKey priceAnchor = GlobalKey();
-  final GlobalKey qtyAnchor = GlobalKey();
-  final GlobalKey amountAnchor = GlobalKey();
-  int qty;
-  bool amountOverridden;
+class _LineDraftSnapshot {
+  final String name;
+  final String price;
+  final String qty;
+  final String amount;
+  final int qtyValue;
+  final bool amountOverridden;
 
-  _FastLine({
-    required Product this.product,
-    required int priceMinor,
-    required int amountMinor,
-  })  : priceCtrl = TextEditingController(text: '${priceMinor ~/ 100}'),
-        qtyCtrl = TextEditingController(text: '1'),
-        amountCtrl = TextEditingController(text: '${amountMinor ~/ 100}'),
-        qty = 1,
-        amountOverridden = false;
-
-  String get name => product?.name ?? '';
-
-  int get priceMinor => (int.tryParse(priceCtrl.text.trim()) ?? 0) * 100;
-  int get amountMinor => (int.tryParse(amountCtrl.text.trim()) ?? 0) * 100;
-
-  void syncComputed() {
-    if (amountOverridden) return;
-    amountCtrl.text = '${(priceMinor * qty) ~/ 100}';
-  }
-
-  void setQty(int next) {
-    final clamped = next < 1 ? 1 : next;
-    qty = clamped;
-    qtyCtrl.text = '$clamped';
-    qtyCtrl.selection = TextSelection.collapsed(offset: qtyCtrl.text.length);
-    syncComputed();
-  }
-
-  void setQtyFromText(String raw) {
-    final parsed = int.tryParse(raw.trim());
-    if (parsed == null || parsed < 1) return;
-    qty = parsed;
-    syncComputed();
-  }
-
-  void normalizeQtyText() {
-    if (qtyCtrl.text.trim() != '$qty') {
-      qtyCtrl.text = '$qty';
-      qtyCtrl.selection = TextSelection.collapsed(offset: qtyCtrl.text.length);
-    }
-  }
-
-  void dispose() {
-    priceCtrl.dispose();
-    qtyCtrl.dispose();
-    amountCtrl.dispose();
-    priceFocus.dispose();
-    qtyFocus.dispose();
-    amountFocus.dispose();
-  }
-}
-
-/// Emergency manual Kumb. Na. suffix dialog.
-///
-/// The prefix is fixed; only the suffix is editable. Returns the accepted
-/// suffix, -1 to restore automatic numbering, or null on cancel.
-class _KumbSuffixDialog extends StatefulWidget {
-  final AppLocalizations l10n;
-  final String automaticKumbNo;
-  final int? manualSuffix;
-  final Future<bool> Function(int suffix) isUsed;
-
-  const _KumbSuffixDialog({
-    required this.l10n,
-    required this.automaticKumbNo,
-    required this.manualSuffix,
-    required this.isUsed,
+  const _LineDraftSnapshot({
+    required this.name,
+    required this.price,
+    required this.qty,
+    required this.amount,
+    required this.qtyValue,
+    required this.amountOverridden,
   });
-
-  @override
-  State<_KumbSuffixDialog> createState() => _KumbSuffixDialogState();
 }
 
-class _KumbSuffixDialogState extends State<_KumbSuffixDialog> {
-  late final TextEditingController _suffixCtrl;
-  int? _autoSuffix;
-  String? _error;
-  bool _working = false;
+class _DraftSnapshot {
+  final List<_LineDraftSnapshot> lines;
+  final String receiver;
+  final String payer;
+  final int? manualKumbSuffix;
 
-  @override
-  void initState() {
-    super.initState();
-    if (widget.automaticKumbNo.startsWith(kumbNoPrefix)) {
-      _autoSuffix = int.tryParse(
-        widget.automaticKumbNo.substring(kumbNoPrefix.length),
-      );
-    }
-    final initial = widget.manualSuffix ?? _autoSuffix ?? 0;
-    _suffixCtrl = TextEditingController(text: '$initial');
-  }
-
-  @override
-  void dispose() {
-    _suffixCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    if (_working) return;
-    final l10n = widget.l10n;
-    final raw = _suffixCtrl.text.trim();
-    final suffix = int.tryParse(raw);
-    if (raw.isEmpty || suffix == null || suffix < 0 || suffix > 9999999999) {
-      setState(() => _error = l10n.kumbInvalidSuffix);
-      return;
-    }
-    if (_autoSuffix != null && suffix == _autoSuffix) {
-      Navigator.of(context).pop(-1);
-      return;
-    }
-    setState(() {
-      _working = true;
-      _error = null;
-    });
-    final used = await widget.isUsed(suffix);
-    if (!mounted) return;
-    if (used) {
-      setState(() {
-        _working = false;
-        _error = l10n.kumbNoInUse;
-      });
-      return;
-    }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (confirmContext) => AlertDialog(
-        title: Text(l10n.kumbManualConfirmTitle),
-        content: Text(l10n.kumbManualConfirmBody(formatKumbNo(suffix))),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(confirmContext).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            key: const ValueKey('kumb-manual-confirm'),
-            onPressed: () => Navigator.of(confirmContext).pop(true),
-            child: Text(l10n.confirm),
-          ),
-        ],
-      ),
-    );
-    if (!mounted) return;
-    if (confirmed == true) {
-      Navigator.of(context).pop(suffix);
-    } else {
-      setState(() => _working = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = widget.l10n;
-    return AlertDialog(
-      title: Text(l10n.kumbEditTitle),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SelectableText(
-              kumbNoPrefix,
-              key: const ValueKey('kumb-prefix-display'),
-              style: const TextStyle(
-                fontFamily: 'JetBrainsMono',
-                fontSize: 12,
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              key: const ValueKey('kumb-suffix-field'),
-              controller: _suffixCtrl,
-              autofocus: true,
-              enabled: !_working,
-              maxLength: 10,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: InputDecoration(
-                labelText: l10n.kumbSuffixLabel,
-                hintText: _autoSuffix?.toString().padLeft(10, '0'),
-                errorText: _error,
-              ),
-              onChanged: (_) {
-                if (_error != null) setState(() => _error = null);
-              },
-              onSubmitted: (_) => _submit(),
-            ),
-            Text(
-              l10n.kumbAutomaticNext(widget.automaticKumbNo),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        if (widget.manualSuffix != null)
-          TextButton(
-            key: const ValueKey('kumb-use-automatic'),
-            onPressed: _working ? null : () => Navigator.of(context).pop(-1),
-            child: Text(l10n.kumbUseAutomatic),
-          ),
-        TextButton(
-          onPressed: _working ? null : () => Navigator.of(context).pop(),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          key: const ValueKey('kumb-suffix-continue'),
-          onPressed: _working ? null : _submit,
-          child: Text(l10n.continueLabel),
-        ),
-      ],
-    );
-  }
+  const _DraftSnapshot({
+    required this.lines,
+    required this.receiver,
+    required this.payer,
+    required this.manualKumbSuffix,
+  });
 }
 
 /// Halmashauri Fast Mode verify-and-print sheet (Phase 2.5).
@@ -271,7 +78,7 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
   bool _busy = false;
 
   Product? _product;
-  final _lines = <_FastLine>[];
+  final _lines = <ReceiptDraftLine>[];
   ReceiptStyle _draftStyle = ReceiptStyle.halmashauriDefault();
 
   /// The Na. reference for THIS sale, generated once when the sheet opens
@@ -343,8 +150,9 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
       _previewWidth = (business?.paperWidth ?? 80) <= 58 ? 58 : 80;
       _draftStyle = ReceiptStyle.decode(business?.receiptStyleJson);
       if (product != null) {
-        _lines.add(_FastLine(
-          product: product,
+        _lines.add(ReceiptDraftLine(
+          productId: product.id,
+          name: product.name,
           priceMinor: product.priceMinor,
           amountMinor: product.priceMinor,
         ));
@@ -378,9 +186,11 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
       receiptNo: _previewReceiptNo,
       status: 'paid',
       date: DateTime.now(),
-      businessName: business?.name.isNotEmpty == true
-          ? business!.name
-          : l10n.businessNameHint,
+      businessName: style.resolvedBusinessName(
+        business?.name.isNotEmpty == true
+            ? business!.name
+            : l10n.businessNameHint,
+      ),
       businessAddress: business?.address,
       businessPhone: business?.phone,
       businessEmail: business?.email,
@@ -417,23 +227,75 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
 
   Future<void> _openStyleEditor([ReceiptStyleSection? initialSection]) async {
     final l10n = AppLocalizations.of(context)!;
+    final saleRepo = ref.read(saleRepositoryProvider);
+    final snapshot = _captureDraft();
     final result = await Navigator.of(context).push<ReceiptStyleEditResult>(
       MaterialPageRoute(
         builder: (context) => ReceiptStyleScreen(
           draftMode: true,
+          initialStyle: _draftStyle,
           previewBuilder: (style) => _previewReceipt(style, l10n),
           initialSection: initialSection,
+          draftBinding: ReceiptDraftBinding(
+            lines: _lines,
+            receiverCtrl: _receiverCtrl,
+            payerCtrl: _payerCtrl,
+            automaticKumbNo: _previewKumbNo,
+            manualKumbSuffix: _manualKumbSuffix,
+            isKumbSuffixUsed: saleRepo.isKumbSuffixUsed,
+            onManualKumbSuffixChanged: (suffix) {
+              _manualKumbSuffix = suffix;
+            },
+          ),
         ),
       ),
     );
-    if (result == null || !mounted) return;
+    if (!mounted) return;
+    if (result == null) {
+      _restoreDraft(snapshot);
+      setState(() {});
+      return;
+    }
     // Save in the editor already wrote the business default if "this and
     // future receipts" was chosen. Here we only keep the style for THIS
     // sale; nothing is persisted by the sheet.
     setState(() => _draftStyle = result.saved);
   }
 
-  _FastLine? _lineAt(int? index) {
+  _DraftSnapshot _captureDraft() => _DraftSnapshot(
+        lines: [
+          for (final line in _lines)
+            _LineDraftSnapshot(
+              name: line.nameCtrl.text,
+              price: line.priceCtrl.text,
+              qty: line.qtyCtrl.text,
+              amount: line.amountCtrl.text,
+              qtyValue: line.qty,
+              amountOverridden: line.amountOverridden,
+            ),
+        ],
+        receiver: _receiverCtrl.text,
+        payer: _payerCtrl.text,
+        manualKumbSuffix: _manualKumbSuffix,
+      );
+
+  void _restoreDraft(_DraftSnapshot snapshot) {
+    _manualKumbSuffix = snapshot.manualKumbSuffix;
+    _receiverCtrl.text = snapshot.receiver;
+    _payerCtrl.text = snapshot.payer;
+    for (var i = 0; i < _lines.length && i < snapshot.lines.length; i++) {
+      final line = _lines[i];
+      final saved = snapshot.lines[i];
+      line.nameCtrl.text = saved.name;
+      line.priceCtrl.text = saved.price;
+      line.qtyCtrl.text = saved.qty;
+      line.amountCtrl.text = saved.amount;
+      line.qty = saved.qtyValue;
+      line.amountOverridden = saved.amountOverridden;
+    }
+  }
+
+  ReceiptDraftLine? _lineAt(int? index) {
     if (index == null || index < 0 || index >= _lines.length) return null;
     return _lines[index];
   }
@@ -487,14 +349,12 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
     if (_busy) return;
     final l10n = AppLocalizations.of(context)!;
     final repo = ref.read(saleRepositoryProvider);
-    final result = await showDialog<int>(
+    final result = await showKumbSuffixDialog(
       context: context,
-      builder: (_) => _KumbSuffixDialog(
-        l10n: l10n,
-        automaticKumbNo: _previewKumbNo,
-        manualSuffix: _manualKumbSuffix,
-        isUsed: repo.isKumbSuffixUsed,
-      ),
+      l10n: l10n,
+      automaticKumbNo: _previewKumbNo,
+      manualSuffix: _manualKumbSuffix,
+      isUsed: repo.isKumbSuffixUsed,
     );
     if (!mounted || result == null) return;
     setState(() {
@@ -523,8 +383,9 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
     );
     if (picked == null || !mounted) return;
     setState(() {
-      _lines.add(_FastLine(
-        product: picked,
+      _lines.add(ReceiptDraftLine(
+        productId: picked.id,
+        name: picked.name,
         priceMinor: picked.priceMinor,
         amountMinor: picked.priceMinor,
       ));
@@ -606,7 +467,7 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
             lines: [
               for (final l in _lines)
                 SaleLineInput(
-                  productId: l.product?.id,
+                  productId: l.productId,
                   name: l.name,
                   qty: l.qty,
                   unitPriceMinor: l.priceMinor,
@@ -882,7 +743,8 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
     );
   }
 
-  Widget _lineEditor(int index, _FastLine line, AppLocalizations l10n) {
+  Widget _lineEditor(
+      int index, ReceiptDraftLine line, AppLocalizations l10n) {
     final removable = _lines.length > 1;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -890,8 +752,15 @@ class _FastPrintScreenState extends ConsumerState<FastPrintScreen> {
         Row(
           children: [
             Expanded(
-              child: Text(line.name,
-                  style: Theme.of(context).textTheme.titleMedium),
+              child: TextField(
+                key: ValueKey('fast-name-$index'),
+                controller: line.nameCtrl,
+                focusNode: line.nameFocus,
+                enabled: !_busy,
+                decoration: InputDecoration(labelText: l10n.productLabel),
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) => setState(() {}),
+              ),
             ),
             if (removable)
               IconButton(

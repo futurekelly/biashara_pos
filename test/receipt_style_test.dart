@@ -37,6 +37,7 @@ void main() {
       expect(style.wordsLanguage, WordsLanguage.english);
       expect(style.wordsInBrackets, isTrue);
       expect(style.titleText, isNull);
+      expect(style.businessNameText, isNull);
       expect(style.resolvedTitle, 'STAKABADHI YA MALIPO');
       expect(style.headerEnabled, isFalse);
 
@@ -96,6 +97,7 @@ void main() {
 
     test('round-trips the title, header and words fields', () {
       final custom = const ReceiptStyle().copyWith(
+        businessNameText: 'JINA LA RISITI',
         titleText: 'RISITI YA HALMASHAURI',
         headerEnabled: true,
         header: const SectionStyle(align: ReceiptAlign.center),
@@ -105,6 +107,11 @@ void main() {
         amountInWords: true,
       );
       final decoded = ReceiptStyle.decode(custom.encode());
+      expect(decoded.businessNameText, 'JINA LA RISITI');
+      expect(
+        decoded.resolvedBusinessName('Halmashauri ya Juma'),
+        'JINA LA RISITI',
+      );
       expect(decoded.titleText, 'RISITI YA HALMASHAURI');
       expect(decoded.resolvedTitle, 'RISITI YA HALMASHAURI');
       expect(decoded.headerEnabled, isTrue);
@@ -112,6 +119,22 @@ void main() {
       expect(decoded.wordsLanguage, WordsLanguage.swahili);
       expect(decoded.wordsInBrackets, isFalse);
       expect(decoded.wordsOverride, 'ELFU HAMSINI');
+    });
+
+    test('blank or cleared business-name text falls back to the business',
+        () {
+      final custom =
+          const ReceiptStyle().copyWith(businessNameText: 'JINA LA RISITI');
+      expect(custom.resolvedBusinessName('Halmashauri ya Juma'),
+          'JINA LA RISITI');
+      final blank = ReceiptStyle.decode(
+        const ReceiptStyle().copyWith(businessNameText: '   ').encode(),
+      );
+      expect(blank.resolvedBusinessName('Halmashauri ya Juma'),
+          'Halmashauri ya Juma');
+      final cleared = custom.copyWith(clearBusinessNameText: true);
+      expect(cleared.businessNameText, isNull);
+      expect(cleared.encode(), isNot(contains('JINA LA RISITI')));
     });
 
     test('a blank title falls back to the shipped title', () {

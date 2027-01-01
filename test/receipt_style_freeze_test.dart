@@ -160,6 +160,30 @@ void main() {
     await db.close();
   });
 
+  test('business-name text override stays frozen on the sale', () async {
+    final db = await _db();
+    await _setBusinessStyle(
+      db,
+      ReceiptStyle.halmashauriDefault()
+          .copyWith(businessNameText: 'JINA LA RISITI'),
+    );
+    final sale = await _recordSale(db);
+    expect((await buildReceipt(db, sale)).businessName, 'JINA LA RISITI');
+
+    // Renaming the business and resetting its style must not rewrite history.
+    await (db.update(db.businesses)..where((t) => t.id.equals(1))).write(
+      const BusinessesCompanion(name: Value('Biashara Mpya')),
+    );
+    await _setBusinessStyle(db, ReceiptStyle.halmashauriDefault());
+    expect((await buildReceipt(db, sale)).businessName, 'JINA LA RISITI');
+
+    // A new sale without an override picks up the renamed business.
+    final newSale = await _recordSale(db);
+    expect((await buildReceipt(db, newSale)).businessName, 'Biashara Mpya');
+
+    await db.close();
+  });
+
   test('every new sale freezes a non-NULL style, including standard template',
       () async {
     final db = await _db();

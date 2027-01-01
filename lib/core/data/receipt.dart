@@ -93,12 +93,12 @@ class Receipt {
   /// per-sale style editor to preview the sale's REAL receipt with the
   /// draft style applied — everything else (identifiers, items, parties,
   /// date) stays exactly as saved.
-  Receipt copyWith({ReceiptStyle? style}) => Receipt(
+  Receipt copyWith({ReceiptStyle? style, String? businessName}) => Receipt(
         saleId: saleId,
         receiptNo: receiptNo,
         status: status,
         date: date,
-        businessName: businessName,
+        businessName: businessName ?? this.businessName,
         businessAddress: businessAddress,
         businessPhone: businessPhone,
         businessEmail: businessEmail,
@@ -168,12 +168,14 @@ Future<Receipt> buildReceipt(
         .get();
     if (rows.isNotEmpty) customerName = rows.first.name;
   }
+  final style = ReceiptStyle.decode(sale.receiptStyleJson);
   return Receipt(
     saleId: sale.id,
     receiptNo: sale.receiptNo,
     status: sale.status,
     date: sale.date,
-    businessName: business?.name ?? 'Biashara Yangu',
+    businessName:
+        style.resolvedBusinessName(business?.name ?? 'Biashara Yangu'),
     businessAddress: business?.address,
     businessPhone: business?.phone,
     businessEmail: business?.email,
@@ -216,6 +218,6 @@ Future<Receipt> buildReceipt(
     // so a business-style edit can never reach a historical receipt. There
     // is deliberately no `?? business.receiptStyleJson` fallback: that was
     // the one line where the v3->v4 template bug could return.
-    style: ReceiptStyle.decode(sale.receiptStyleJson),
+    style: style,
   );
 }

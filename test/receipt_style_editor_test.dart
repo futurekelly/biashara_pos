@@ -85,7 +85,7 @@ Future<void> _openEditor(
 final Finder _editorScrollable = find.descendant(
   of: find.byKey(const ValueKey('style-editor-scroll')),
   matching: find.byType(Scrollable),
-);
+).first;
 
 Finder _region(String name) =>
     find.byKey(ValueKey('style-preview-region-$name'));
@@ -344,6 +344,78 @@ void main() {
     await tester.enterText(titleField, 'RISITI MAALUM');
     await tester.pumpAndSettle();
     expect(find.text('RISITI MAALUM'), findsWidgets);
+    await closeTestDb(tester, db);
+  });
+
+  testWidgets(
+      'business-name field updates preview and persists; sale-only fields stay out',
+      (tester) async {
+    final db = await _business(await openTestDb());
+    await _openEditor(tester, db);
+
+    await _tapPreviewRegion(tester, 'businessName');
+    expect(_isExpanded(tester, 'businessName'), isTrue);
+    final businessField =
+        find.byKey(const ValueKey('style-business-name-field'));
+    expect(businessField, findsOneWidget);
+    await tester.enterText(businessField, 'JINA LA RISITI');
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(ThermalReceiptPreview),
+        matching: find.text('JINA LA RISITI'),
+      ),
+      findsOneWidget,
+    );
+
+    // Sale-only draft fields do not appear without a verify-sheet draft.
+    await _tapPreviewRegion(tester, 'reference');
+    expect(find.byKey(const ValueKey('style-kumb-suffix-field')), findsNothing);
+    await _tapPreviewRegion(tester, 'itemRows');
+    expect(find.byKey(const ValueKey('style-item-name-0')), findsNothing);
+    await _tapPreviewRegion(tester, 'parties');
+    expect(find.byKey(const ValueKey('style-receiver-field')), findsNothing);
+
+    // Sections with no text value get no fake placeholder field.
+    await _tapPreviewRegion(tester, 'separator');
+    expect(
+      find.descendant(
+        of: _section('separator'),
+        matching: find.byType(TextField),
+      ),
+      findsNothing,
+      reason: 'separator has no text value to type',
+    );
+    // The default style has no Maelezo divider line in the preview, so
+    // open that section from the list.
+    await _scrollTo(tester, find.text('Divider under Maelezo'));
+    await tester.tap(find.text('Divider under Maelezo'));
+    await tester.pumpAndSettle();
+    expect(_isExpanded(tester, 'divider'), isTrue);
+    expect(
+      find.descendant(
+        of: _section('divider'),
+        matching: find.byType(TextField),
+      ),
+      findsNothing,
+      reason: 'divider has no text value to type',
+    );
+    await _tapPreviewRegion(tester, 'qr');
+    expect(
+      find.descendant(
+        of: _section('qr'),
+        matching: find.byType(TextField),
+      ),
+      findsNothing,
+      reason: 'QR has no text value to type',
+    );
+
+    await _save(tester);
+    final business = await db.getBusiness();
+    expect(
+      ReceiptStyle.decode(business!.receiptStyleJson).businessNameText,
+      'JINA LA RISITI',
+    );
     await closeTestDb(tester, db);
   });
 

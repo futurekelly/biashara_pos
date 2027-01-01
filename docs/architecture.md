@@ -1,6 +1,6 @@
 # Biashara POS — Architecture Map
 
-**Status:** v1.0.5 · schema v8 · Fast Mode + preview/draft editor (tap-to-edit preview; tap-to-type focus + manual Kumb. Na. override; real preview identifiers; thermal-grid preview with font slashed zero) · Flutter 3.50.1 / Dart 3.14
+**Status:** v1.0.5 · schema v8 · Fast Mode + preview/draft editor (tap-to-edit preview; tap-to-type focus + manual Kumb. Na. override; real preview identifiers; thermal-grid preview with font slashed zero; E1.5 text/numeric field at the top of every Muonekano section) · Flutter 3.50.1 / Dart 3.14
 **Purpose:** the map every session reads first. Paths are relative to the repo root.
 Update this file when a structural fact changes (new table, new renderer, new gate).
 
@@ -29,9 +29,11 @@ layout freeze** (Phase 3), kept separate on purpose. Tables
 - Money is **integer minor units** everywhere (`lib/core/utils/money.dart`).
 - Receipt numbers: `YYYYMMDD-NNNN` daily serial.
 - Kumb. Na.: fixed 23-char prefix + 10-digit counter (`counters.next_suffix`).
-  Automatic by default; an emergency manual suffix (verify-preview tap only)
-  must be unused across issued + voided sales and advances/leaves the counter
-  inside `recordSale`'s transaction (30 Dec rule amendment).
+  Automatic by default; an emergency manual suffix (verify-preview tap or the
+  draft editor's Kumb. Na. field, both opening `showKumbSuffixDialog`) must be
+  unused across issued + voided sales and advances/leaves the counter inside
+  `recordSale`'s transaction (30 Dec rule amendment, extended to the editor
+  field in E1.5 without adding a free-text bypass).
 - Na.: UUID v4 per sale (`receipt_format.dart:generateNaRef`).
 - `sales.receiptTemplate` and `sales.receiptStyleJson` are **frozen** on each
   sale. `NULL` style is never written by normal paths (v7); `decode(null)`
@@ -44,9 +46,11 @@ layout freeze** (Phase 3), kept separate on purpose. Tables
   including `counters` (so numbering continues).
 
 **Style model:** `lib/core/data/receipt_style.dart` — 14 sections + optional
-header block + `wordsLanguage`/`wordsInBrackets`/`wordsOverride`/`titleText`.
-Unknown/missing JSON always falls back to the shipped default. Amounts in
-English and Kiswahili live here (`amountInWords`, `amountInWordsSwahili`).
+header block + `wordsLanguage`/`wordsInBrackets`/`wordsOverride`/`titleText`
++ `businessNameText` (optional receipt-specific business-name override,
+resolved by `resolvedBusinessName`; null/blank keeps the business profile
+name). Unknown/missing JSON always falls back to the shipped default. Amounts
+in English and Kiswahili live here (`amountInWords`, `amountInWordsSwahili`).
 
 **Repositories:** `lib/core/data/repositories.dart` — all DB access.
 `SaleRepository.recordSale` (`:362-465`) is the only sale writer;
@@ -77,7 +81,8 @@ There is a **central gate** now: `halmashauriModeProvider`
   (search, price, print button → `/fast-print/:id`, ⋮ edit/delete, + Sajili
   bidhaa, most-used first from non-voided sales).
 - `features/halmashauri/fast_print_screen.dart` ? verify sheet: kiwango,
-  idadi (typeable + steppers), kiasi (+ override), Mpokea prefilled last-used,
+  idadi (typeable + steppers), kiasi (+ override), editable item name
+  (`fast-name-<i>`), Mpokea prefilled last-used,
   Mlipaji recent chips + search, optional "+ bidhaa", **thermal-grid live
   preview** (the ESC/POS line list: real next Kumb. Na. + receipt serial
   peeked read-only via `peekNextKumbNo()` / `nextReceiptNo()`, the sale's Na.
@@ -87,7 +92,11 @@ There is a **central gate** now: `halmashauriModeProvider`
   focus anchors stay mounted. "Receipt appearance" ? editor in draft mode,
   **printer row**, sticky Chapisha button. Saves first (draft style as
   `styleOverride`, previewed Na. as `naRefOverride`, optional manual suffix as
-  `kumbSuffixOverride`), then prints.
+  `kumbSuffixOverride`), then prints. `ReceiptDraftLine`/`ReceiptDraftBinding`
+  expose the verify sheet's live controllers to the draft editor
+  (`draftBinding:`); the sheet snapshots and restores lines, parties and the
+  manual suffix if the editor is cancelled. `kumb_suffix_dialog.dart` holds
+  the shared `showKumbSuffixDialog` used by both surfaces.
 - `features/settings/receipt_style_screen.dart` — live preview pinned at
   the top in all three modes (draft, Settings default, per-sale), height-
   capped on small screens and collapsible. It renders the thermal-grid
@@ -101,7 +110,16 @@ There is a **central gate** now: `halmashauriModeProvider`
   each preview line is a tap target keyed `style-preview-region-<section>`
   (repeated sections: first occurrence canonical, then `-<n>`). Per-sale mode
   loads the ACTUAL sale (`buildReceipt` + `Receipt.copyWith(style:)`); draft
-  mode uses `previewBuilder`; Settings default keeps the canned sample.
+  mode uses `previewBuilder` and starts from `initialStyle` (the sheet's
+  current `_draftStyle`); Settings default keeps the canned sample. In draft
+  mode each relevant section gets a live text/numeric field at its top bound
+  to the verify-sheet draft controllers: business name (`businessNameText`),
+  title, read-only Kumb. Na. suffix opening `showKumbSuffixDialog`, item
+  names, qty/rate/amount (JUMLA recomputes), receiver/payer, and the existing
+  amount-in-words override. Separator, divider and QR get no fake field, and
+  Na./Tarehe/receipt serial/QR stay automatic and non-typeable. Without a
+  `draftBinding` (Settings default, saved-sale re-style) those sale-only
+  fields are omitted so historical data stays frozen.
 - `features/receipts/thermal_receipt_preview.dart` — `ThermalReceiptPreview`
   renders `buildHalmashauriThermalLines` as monospace lines at the exact
   chars-per-line of the paper (48 @ 80 mm, 32 @ 58 mm), greyed QR
@@ -242,15 +260,15 @@ One file. Infrastructure providers (`databaseProvider`, repositories,
 
 ---
 
-## 9. Test map (268 tests)
+## 9. Test map (275 tests)
 
 | Area | File(s) |
 |---|---|
 | Style model / JSON / words | `test/receipt_style_test.dart` |
 | Frozen-style rule (v7) | `test/receipt_style_freeze_test.dart` |
 | Renderers, GS ! bytes, title, words, font test, PDF slashed zero | `test/receipt_style_render_test.dart` |
-| Editor save/cancel/per-sale/reset, sticky live preview, tap-to-section, section order | `test/receipt_style_editor_test.dart` |
-| Fast Mode: shell gating, verify sheet, preview, tap-to-type focus, Kumb. Na. override, draft editor, region tap | `test/fast_mode_test.dart` |
+| Editor save/cancel/per-sale/reset, sticky live preview, tap-to-section, section order, business-name field, no fake fields | `test/receipt_style_editor_test.dart` |
+| Fast Mode: shell gating, verify sheet, preview, tap-to-type focus, Kumb. Na. override, draft editor + bound text/numeric fields, region tap | `test/fast_mode_test.dart` |
 | Migrations v1→v8 | `test/migration_test.dart` |
 | Thermal receipt text / QR / barcode, Kumb. Na. peek + Na. override | `test/escpos_receipt_test.dart`, `test/halmashauri_receipt_test.dart` |
 | Thermal-grid preview: golden lines vs ESC/POS, 80/58 widths, tags, toggle | `test/thermal_preview_test.dart` |
@@ -259,7 +277,7 @@ One file. Infrastructure providers (`databaseProvider`, repositories,
 | Sale flow + nav + non-regression | `test/widget_test.dart`, `test/sell_overflow_test.dart`, `test/remove_demo_data_test.dart`, `test/settings_discount_test.dart`, `test/dashboard_currency_test.dart` |
 | Overflows | `test/onboarding_overflow_test.dart`, `test/printer_settings_overflow_test.dart` |
 
-Run: `flutter analyze` (0 issues) · `flutter test` (268).
+Run: `flutter analyze` (0 issues) · `flutter test` (275).
 
 ---
 
@@ -274,9 +292,11 @@ Run: `flutter analyze` (0 issues) · `flutter test` (268).
   (`recordSale(naRefOverride:)` stores it verbatim). A preview must NEVER
   advance or insert a counter row. The greyed QR and the "HAKIKI ? si risiti"
   / "Preview ? not a receipt" label stay.
-- Kumb. Na. manual override (30 Dec rule amendment): automatic remains the
-  default; only the verify-preview Kumb. Na. tap opens the suffix dialog (fixed
-  prefix, unused suffix across issued + voided sales, confirmation dialog).
+- Kumb. Na. manual override (30 Dec rule amendment, editor field added in
+  E1.5): automatic remains the default; only the verify-preview Kumb. Na. tap
+  or the draft editor's read-only Kumb. Na. field opens the shared
+  `showKumbSuffixDialog` (fixed prefix, unused suffix across issued + voided
+  sales, confirmation dialog). The editor field has no free-text bypass.
   Counter advance/leave happens inside `recordSale`'s transaction; the final
   value is stored on the sale and used by QR/reprint. Saved receipts stay
   immutable and Na. stays automatic.
